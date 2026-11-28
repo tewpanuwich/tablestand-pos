@@ -1,0 +1,8 @@
+# Caddy gets and renews a free Let's Encrypt certificate for $DOMAIN automatically.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		# send live updates (server-sent events) straight through, unbuffered
+		flush_interval -1
+	}
+}

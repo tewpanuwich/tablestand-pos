@@ -1,0 +1,1330 @@
+<title>Tablestand POS</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+/* Layout: tablet-first POS — fixed sidebar of restaurants/views, working area right; order screen splits menu | ticket */
+:root{
+  --bg:#F1F4F3; --surface:#FFFFFF; --surface-2:#E6ECE9; --line:#D3DCD8;
+  --fg:#15201B; --muted:#5A6A63;
+  --accent:#0E7A5A; --accent-fg:#FFFFFF; --accent-soft:#D5EDE3;
+  --busy:#B86E00; --busy-soft:#FBEACB; --danger:#B4352B; --danger-soft:#F8DEDB;
+  --floor:#E9EFEC; --floor-dot:#C9D4CF; --grid:#E3E9E6;
+  --rail:#12241D; --rail-2:#1D3329; --rail-line:#2B463B; --rail-fg:#E9F1ED; --rail-muted:#9BB2A8;
+  --paper:#FFFFFF; --paper-ink:#1D1F1B; --paper-muted:#67695F; --paper-line:#D6D8D0; --paper-danger:#B4352B; --plan-line:#DFE6E2;
+  --f-display:"Bricolage Grotesque","IBM Plex Sans Thai","IBM Plex Sans",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans","IBM Plex Sans Thai",system-ui,-apple-system,sans-serif;
+  --f-mono:"IBM Plex Mono","IBM Plex Sans Thai",ui-monospace,Menlo,monospace;
+  --r-sm:6px; --r:10px; --r-full:999px;   /* three radii: controls, panels, pills */
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E1412; --surface:#161E1B; --surface-2:#1F2925; --line:#2D3934;
+  --fg:#E4EDE9; --muted:#93A49D;
+  --accent:#3CC495; --accent-fg:#06231A; --accent-soft:#16392D;
+  --busy:#F2AA3A; --busy-soft:#3A2B10; --danger:#F07468; --danger-soft:#3E1B18;
+  --floor:#121A17; --floor-dot:#25302C; --grid:#222C28;
+  --rail:#0A1411; --rail-2:#14231D; --rail-line:#22362E; --rail-fg:#E4EDE9; --rail-muted:#8EA59B;
+  --paper:#ECEDE7; --paper-ink:#1D1F1B; --paper-muted:#5F6159; --paper-line:#C9CBC2; --paper-danger:#A8322A; --plan-line:#1A2521; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0E1412; --surface:#161E1B; --surface-2:#1F2925; --line:#2D3934;
+  --fg:#E4EDE9; --muted:#93A49D;
+  --accent:#3CC495; --accent-fg:#06231A; --accent-soft:#16392D;
+  --busy:#F2AA3A; --busy-soft:#3A2B10; --danger:#F07468; --danger-soft:#3E1B18;
+  --floor:#121A17; --floor-dot:#25302C; --grid:#222C28;
+  --rail:#0A1411; --rail-2:#14231D; --rail-line:#22362E; --rail-fg:#E4EDE9; --rail-muted:#8EA59B;
+  --paper:#ECEDE7; --paper-ink:#1D1F1B; --paper-muted:#5F6159; --paper-line:#C9CBC2; --paper-danger:#A8322A; --plan-line:#1A2521; color-scheme:dark }
+html[lang="th"]{--f-body:"IBM Plex Sans Thai","IBM Plex Sans",system-ui,sans-serif;--f-display:"IBM Plex Sans Thai","Bricolage Grotesque",system-ui,sans-serif}
+
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.45}
+button,input,select{font:inherit;color:inherit}
+h1,h2,h3{font-family:var(--f-display);font-weight:700;letter-spacing:-.01em;margin:0;text-wrap:balance}
+.num{font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.app{display:grid;grid-template-columns:240px 1fr;height:100%}
+aside{background:var(--rail);color:var(--rail-fg);display:flex;flex-direction:column;gap:18px;padding:18px 14px;padding-left:max(14px,env(safe-area-inset-left,0px));overflow-y:auto}
+.brand{font-family:"Bricolage Grotesque",system-ui,sans-serif;font-weight:700;font-size:20px;display:flex;align-items:center;gap:8px}
+/* logo mark: a tiny printed receipt with a torn edge */
+.brand i{width:18px;height:23px;background:var(--accent);display:inline-block;position:relative;flex:none;
+  clip-path:polygon(0 0,100% 0,100% 84%,83% 100%,67% 84%,50% 100%,33% 84%,17% 100%,0 84%)}
+.brand i::after{content:"";position:absolute;left:4px;right:4px;top:5px;height:2px;background:var(--surface);box-shadow:0 5px 0 var(--surface)}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.rest-list{display:flex;flex-direction:column;gap:4px}
+.rest{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r-sm);border:1px solid transparent;background:none;cursor:pointer;text-align:left;width:100%}
+.rest:hover{background:var(--rail-2)}
+.rest.on{background:var(--rail-2);border-color:var(--rail-line)}
+.rest .av{width:28px;height:28px;border-radius:var(--r-sm);background:var(--rail-line);display:grid;place-items:center;font-weight:600;font-size:13px;flex:none}
+.rest.on .av{background:var(--accent);color:var(--accent-fg)}
+.rest small{display:block;color:var(--rail-muted);font-size:12px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:var(--r-sm);border:0;background:none;cursor:pointer;text-align:left;font-weight:500}
+.nav button:hover{background:var(--rail-2)}
+.nav button.on{background:var(--accent);color:var(--accent-fg)}
+.pill{font-size:12px;padding:1px 8px;border-radius:var(--r-full);background:var(--busy-soft);color:var(--busy);font-weight:600}
+.nav button.on .pill{background:var(--accent-fg);color:var(--accent)}
+.side-foot{margin-top:auto;font-size:12px;color:var(--rail-muted);display:flex;flex-direction:column;gap:10px}
+aside .label{color:var(--rail-muted)}
+aside .brand i::after{background:var(--rail);box-shadow:0 5px 0 var(--rail)}
+aside .seg{background:var(--rail-2);border-color:var(--rail-line)}
+aside .seg button.on{background:var(--rail-fg);color:var(--rail)}
+aside .btn{background:transparent;border-color:var(--rail-line);color:var(--rail-fg)}
+aside .btn:hover{border-color:var(--rail-muted);background:var(--rail-2)}
+
+main{overflow-y:auto;padding-block:22px 40px;padding-left:max(16px,2.2vw);padding-right:max(16px,env(safe-area-inset-right,0px),2.2vw);min-width:0}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;margin-bottom:18px}
+.head h1{font-size:28px}
+.head p{margin:2px 0 0;color:var(--muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+.btn{border:1px solid var(--line);background:var(--surface);padding:9px 14px;border-radius:var(--r-sm);cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.danger{color:var(--danger);border-color:var(--danger-soft);background:var(--danger-soft)}
+.btn.ghost{background:none;border-color:transparent}
+.btn.ghost:hover{background:var(--surface-2)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.big{padding:14px 18px;font-size:16px;width:100%;justify-content:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;background:var(--surface)}
+.seg button{border:0;background:none;padding:6px 14px;border-radius:var(--r-sm);cursor:pointer;font-weight:500}
+.seg button.on{background:var(--fg);color:var(--bg)}
+
+input[type=text],input[type=number],input[type=tel],input[type=password],select{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 11px;width:100%;min-width:0}
+input:focus,select:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
+.field{display:flex;flex-direction:column;gap:5px}
+.field span{font-size:13px;color:var(--muted);font-weight:500}
+.hint{font-size:12.5px;color:var(--muted);margin:0}
+
+/* floor */
+.legend{display:flex;gap:14px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:var(--r-sm);margin-right:5px;vertical-align:-1px}
+.floor-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--floor)}
+.floor{position:relative;width:960px;height:600px;background-image:linear-gradient(var(--plan-line) 1px,transparent 1px),linear-gradient(90deg,var(--plan-line) 1px,transparent 1px);background-size:24px 24px}
+.floor.edit{outline:2px dashed var(--accent);outline-offset:-6px}
+.zone{position:absolute;font-family:var(--f-mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);border:1.5px dashed var(--floor-dot);border-radius:var(--r-sm);display:grid;place-items:start;padding:8px 10px;pointer-events:none}
+.tbl{position:absolute;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;user-select:none;touch-action:none;transition:box-shadow .15s,border-color .15s;padding:4px}
+.tbl.round{border-radius:50%}
+.tbl:hover{border-color:var(--muted)}
+.tbl .t-l{font-family:"Bricolage Grotesque",var(--f-display);font-weight:700;font-size:22px;line-height:1}
+.tbl .t-s{font-size:11px;color:var(--muted)}
+.tbl .t-a{font-family:var(--f-mono);font-size:13px;font-weight:500}
+.tbl.occ{background:var(--busy-soft);border-color:var(--busy)}
+.tbl.occ .t-a{color:var(--busy)}
+.tbl.sel{box-shadow:0 0 0 3px var(--accent)}
+.floor.edit .tbl{cursor:grab}
+.floor.edit .tbl:active{cursor:grabbing}
+.chairs{position:absolute;left:-9px;top:-9px;pointer-events:none}
+.edit-panel{margin-top:14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;align-items:end}
+
+/* takeaway */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:8px}
+.card:hover{border-color:var(--accent)}
+.card .top{display:flex;justify-content:space-between;align-items:baseline}
+.card .no{font-family:var(--f-mono);font-weight:500;font-size:17px}
+.meta{color:var(--muted);font-size:13px}
+.card .lines{font-size:13.5px;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.card .tot{font-family:var(--f-mono);font-weight:500}
+.empty{border:1.5px dashed var(--line);border-radius:var(--r);padding:36px 20px;text-align:center;color:var(--muted)}
+.empty h3{color:var(--fg);font-size:18px;margin-bottom:4px}
+
+/* order */
+.order{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+.cats{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:var(--r-full);padding:6px 13px;cursor:pointer;font-weight:500;font-size:14px}
+.chip.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.menu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.mi{background:var(--surface);border:0;border-bottom:3px solid var(--line);box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r);padding:12px;min-height:88px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;text-align:left;cursor:pointer;position:relative}
+.mi:hover{border-bottom-color:var(--accent)}
+.mi.on{background:var(--accent-soft);border-bottom-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.mi:active{transform:translateY(2px);border-bottom-width:1px}
+.mi .n{font-weight:600;line-height:1.25;padding-right:30px}
+.mi .p{font-family:var(--f-mono);font-weight:500;color:var(--fg)}
+.mi .q{position:absolute;top:8px;right:8px;background:var(--accent);color:var(--accent-fg);font-size:12px;font-weight:600;border-radius:var(--r-full);min-width:22px;height:22px;display:grid;place-items:center;padding:0 6px}
+.ticket{background:var(--paper);color:var(--paper-ink);border-radius:var(--r-sm) var(--r-sm) 0 0;position:sticky;top:0;display:flex;flex-direction:column;max-height:calc(100vh - 130px);
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.08)) drop-shadow(0 8px 18px rgba(0,0,0,.10))}
+.ticket::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:9px;background:var(--paper);
+  -webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/14px 100%;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/14px 100%}
+.ticket .th h3{font-family:var(--f-mono);font-size:13px;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
+.ticket .meta,.ticket .u,.ticket .hint{color:var(--paper-muted)}
+.ticket input{background:transparent;border-color:var(--paper-line);color:var(--paper-ink)}
+.ticket .qty{border-color:var(--paper-line)}
+.ticket .qty button:hover,.ticket .btn.ghost:hover{background:rgba(0,0,0,.06)}
+.ticket [data-act=cancel-order]{color:var(--paper-danger)!important}
+.ticket .sumrow{color:var(--paper-muted)}
+.ticket .sumrow.big{color:var(--paper-ink);font-family:var(--f-mono);font-weight:500}
+.ticket .th{padding:14px 16px;border-bottom:1px dashed var(--paper-line);display:flex;flex-direction:column;gap:8px}
+.ticket .tb{overflow-y:auto;padding:6px 0;flex:1;min-height:80px}
+.tl{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 16px}
+.tl .n{font-weight:500;line-height:1.3}
+.tl .u{font-size:12.5px;color:var(--muted)}
+.qty{display:flex;align-items:center;border:1px solid var(--line);border-radius:var(--r-sm)}
+.qty button{border:0;background:none;width:30px;height:30px;cursor:pointer;font-size:17px;line-height:1}
+.qty button:hover{background:var(--surface-2)}
+.qty span{min-width:22px;text-align:center;font-weight:600}
+.tl .lt{min-width:64px;text-align:right;font-family:var(--f-mono);font-weight:500}
+.ticket .tf{border-top:1px dashed var(--paper-line);padding:14px 16px 18px;display:flex;flex-direction:column;gap:10px}
+.sumrow{display:flex;justify-content:space-between;font-size:14px;color:var(--muted)}
+.sumrow.big{font-size:18px;color:var(--fg);font-weight:600}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 9px;border-radius:var(--r-full);background:var(--surface-2);color:var(--muted)}
+.tag.dine{background:var(--busy-soft);color:var(--busy)}
+.tag.take{background:var(--accent-soft);color:var(--accent)}
+.tag.qr{background:var(--accent-soft);color:var(--accent)}
+
+/* menu admin + tables */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
+.addform{display:grid;grid-template-columns:2fr 1fr 1.3fr auto;gap:10px;align-items:end}
+.mtable{width:100%;border-collapse:collapse}
+.mtable th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em;padding:8px;white-space:nowrap}
+.mtable td{padding:6px 8px;border-top:1px solid var(--line)}
+.mtable td.c{width:1%}
+.mtable .r,.mtable th.r{text-align:right}
+.catrow td{background:var(--surface-2);font-weight:600;font-size:13px;border-top:0}
+.scroll-x{overflow-x:auto}
+.clickrow{cursor:pointer}
+.clickrow:hover td{background:var(--surface-2)}
+.clickrow.on td{background:var(--accent-soft)}
+.zero td{color:var(--muted)}
+.subrow td{background:var(--bg);font-size:13.5px;color:var(--muted);border-top:0}
+
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
+.panel h2{font-size:18px;margin-bottom:12px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+/* reports */
+/* summary figures read as one strip, not four floating cards */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.tile{padding:14px 18px;border-left:1px solid var(--line)}
+.tile:first-child{border-left:0}
+/* report sections are separated by a rule, not boxed */
+.sec{border-top:1px solid var(--line);padding-top:18px;margin-top:28px;min-width:0}
+.sec h2{font-size:18px;margin-bottom:12px}
+.tile .k{font-size:13px;color:var(--muted);font-weight:500}
+.tile .v{font-family:"Bricolage Grotesque",var(--f-display);font-size:26px;font-weight:700;margin-top:2px}
+.tile .s{font-size:12.5px;color:var(--muted)}
+.rep-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:36px}
+.chart-wrap{position:relative}
+.chart-wrap svg{width:100%;height:auto;display:block;overflow:visible}
+.chart-wrap .axis{font-size:11px;fill:var(--muted);font-family:var(--f-body)}
+.chart-wrap .bar{fill:var(--accent)}
+.chart-wrap .bar.dim{opacity:.35}
+.chart-wrap .hit{fill:transparent;cursor:pointer}
+.chart-wrap .hit:hover + .bar,.chart-wrap .hit:focus + .bar{fill:var(--fg)}
+.tip{position:absolute;pointer-events:none;background:var(--fg);color:var(--bg);font-size:12.5px;padding:7px 10px;border-radius:var(--r-sm);white-space:nowrap;transform:translate(-50%,-100%);margin-top:-8px;z-index:5}
+.tip b{display:block;font-size:14px}
+.dish{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.dish:first-child{border-top:0}
+.dish .rk{color:var(--muted);font-size:12.5px;text-align:right}
+.dish .nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dish .ct{font-weight:600;text-align:right}
+.dish .track{grid-column:2/4;height:6px;border-radius:var(--r-sm);background:var(--surface-2);overflow:hidden}
+.dish .track i{display:block;height:100%;background:var(--accent);border-radius:0 var(--r-full) var(--r-full) 0}
+.dish .rv{grid-column:2/4;font-size:12px;color:var(--muted);margin-top:-2px}
+.scroll-y{max-height:420px;overflow-y:auto}
+
+/* modal + receipt */
+.scrim{position:fixed;inset:0;background:rgba(10,16,14,.55);display:grid;place-items:center;padding:16px;z-index:50;overflow-y:auto}
+.modal{background:var(--surface);border-radius:var(--r);width:min(760px,100%);max-height:calc(100vh - 32px);overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal.sm{width:min(420px,100%)}
+.mh{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line);gap:10px}
+.mh h2{font-size:20px}
+.mb{padding:20px}
+.bill{display:grid;grid-template-columns:1fr 280px;gap:22px}
+/* the one bold move: the bill is a real printed slip with a torn bottom edge */
+.receipt{font-family:var(--f-mono);font-size:13.5px;background:var(--paper);color:var(--paper-ink);box-shadow:inset 0 0 0 1px var(--paper-line);border-radius:var(--r-sm) var(--r-sm) 0 0;padding:18px 18px 30px;
+  -webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/14px 100%;
+  mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/14px 100%}
+.receipt .rh{text-align:center;margin-bottom:12px}
+.receipt .rh b{font-family:var(--f-display);font-size:17px;display:block}
+.receipt .rl{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+.receipt hr{border:0;border-top:1px dashed var(--paper-muted);margin:10px 0}
+.receipt .tot{font-size:17px;font-weight:500}
+.pay{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.pp-head{background:#113566;color:#fff;width:100%;border-radius:var(--r-sm) var(--r-sm) 0 0;padding:8px;font-weight:600;letter-spacing:.04em;font-size:14px}
+.qrbox{background:#fff;padding:14px;border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r-sm) var(--r-sm);width:100%;display:grid;place-items:center}
+.qrbox img,.qrbox canvas{width:200px;height:200px}
+.pay .amt{font-family:"Bricolage Grotesque",var(--f-display);font-size:30px;font-weight:700}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:11px 18px;border-radius:var(--r);font-weight:500;z-index:60;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+
+/* sign-in */
+.auth{min-height:100%;display:grid;place-items:center;padding-block:32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.auth-card{width:min(360px,100%);display:flex;flex-direction:column;gap:16px;text-align:center}
+.auth-card .brand{justify-content:center;font-size:24px}
+.auth-card h1{font-size:24px}
+.auth-card p{margin:0;color:var(--muted)}
+.phone-in{font-size:22px;text-align:center;letter-spacing:.06em;padding:14px!important}
+.err{color:var(--danger);font-size:14px;min-height:20px;margin:0}
+.dots{display:flex;justify-content:center;gap:14px;margin:4px 0}
+.dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--muted)}
+.dots i.on{background:var(--fg);border-color:var(--fg)}
+.dots.shake{animation:shake .35s}
+@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pad button{height:62px;border-radius:var(--r);border:1px solid var(--line);background:var(--surface);font-size:24px;font-weight:500;cursor:pointer}
+.pad button:active{background:var(--surface-2)}
+.pad button.bk{border-color:transparent;background:none;color:var(--muted)}
+.avatar{width:64px;height:64px;border-radius:50%;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-size:26px;font-weight:700;margin:0 auto}
+.demo{border:1px dashed var(--line);border-radius:var(--r);padding:10px 12px;font-size:13px;color:var(--muted);text-align:left}
+.demo b{display:block;margin-bottom:2px}
+.demo-row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;width:100%;border:0;background:none;padding:6px 0;cursor:pointer;color:var(--fg);text-align:left;font-size:13px}
+.demo-row:hover{color:var(--accent)}
+.me{display:flex;align-items:center;gap:10px;min-width:0}
+.me .av{width:32px;height:32px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-weight:600;flex:none}
+.me small{display:block;color:var(--muted);font-size:12px}
+.staffrow{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.staffrow:first-child{border-top:0}
+@media (max-width:860px){.side-foot .me{display:none}}
+.admin{padding-block:28px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.admin-in{max-width:980px;margin:0 auto}
+.admin .brand .tag{margin-left:4px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.callout{margin-top:16px;background:var(--accent-soft);border-radius:var(--r);padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.callout .pin{font-family:var(--f-mono);font-size:28px;font-weight:500;letter-spacing:.25em}
+
+@media (max-width:1100px){.order{grid-template-columns:minmax(0,1fr) 320px}.rep-grid{grid-template-columns:1fr}}
+@media (max-width:860px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  aside{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);padding:10px 16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));gap:10px;align-items:center;overflow:visible}
+  aside .label,.side-foot .foot-note{display:none}
+  .side-foot{margin:0 0 0 auto}
+  .rest-wrap{flex:1 1 100%;order:3}
+  .rest-list{flex-direction:row;overflow-x:auto}
+  .rest{width:auto;white-space:nowrap}
+  .rest small{display:none}
+  .nav{flex-direction:row;overflow-x:auto;flex:1 1 100%;order:4}
+  .nav button{white-space:nowrap;gap:8px}
+  main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .order{grid-template-columns:1fr}
+  .ticket{position:static;max-height:none}
+  .bill{grid-template-columns:1fr}
+  .addform{grid-template-columns:1fr 1fr}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tile:nth-child(3){border-left:0}
+  .tile:nth-child(n+3){border-top:1px solid var(--line)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.dots.shake{animation:none}}
+</style>
+
+<div class="app" id="app"></div>
+<div id="layer"></div>
+
+<script>
+/* ---------- i18n ---------- */
+const DICT = {
+  en: {
+    restaurants: 'Restaurants', tablesDishes: (t, m) => `${t} tables · ${m} dishes`, addRest: 'Add restaurant', service: 'Service',
+    navFloor: 'Eat here · Floor', navTake: 'Takeaway', navMenu: 'Menu', navReport: 'Reports', navSettings: 'Restaurant settings',
+    footEx: 'Example data, saved in this browser only.', foot: 'Saved in this browser only.',
+    floorTitle: 'Floor plan', floorEditHint: 'Drag tables to arrange the room. Select a table to rename or remove it.',
+    floorHint: (o, n) => `${o} of ${n} tables seated. Tap a table to take its order.`,
+    addTable: '+ Add table', doneEdit: 'Done editing', editLayout: 'Edit layout', free: 'Free', seated: 'Seated',
+    zoneBar: 'Window bar', zoneKitchen: 'Kitchen · Counter', floorTap: 'Tap a table to open its order or add to it.',
+    stSeated: 'Tables seated', stOpen: 'On open tables', stTake: 'Takeaway waiting', stLongest: 'Longest open', seats: n => `${n} seats`,
+    tableName: 'Table name', seatsL: 'Seats', shape: 'Shape', square: 'Square', round: 'Round', long: 'Long',
+    openNoRemove: 'This table has an open order. Settle the bill before removing it.', confirmRemove: 'Confirm remove', removeTable: 'Remove table',
+    gridTip: 'Tip: tables snap to the grid. Changes save automatically.',
+    takeTitle: 'Takeaway', takeHint: 'No table needed. Each order gets its own number for pickup.', newTake: '+ New takeaway order',
+    noName: 'No name', noItems: 'No items yet', items: n => `${n} items`,
+    takeEmptyH: 'No takeaway orders waiting', takeEmpty: 'Start one with “New takeaway order”. It stays here until the bill is paid.',
+    justNow: 'just now', mins: n => `${n} min`, hrs: (h, m) => `${h} h ${m} min`,
+    back: '← Back', table: l => `Table ${l}`, order: n => `Order ${n}`, takeLabel: n => `Takeaway ${n}`,
+    eatHere: 'Eat here', takeaway: 'Takeaway', openFor: a => `open ${a}`, all: 'All',
+    menuEmptyH: 'This menu is empty', menuEmptyA: 'Add dishes on the ', menuEmptyB: ' page first.',
+    current: 'Current order', custPh: 'Customer name (optional)', each: p => `${p} each`, tapDishes: 'Tap a dish to add it.',
+    subtotal: 'Subtotal', svcPct: n => `Service ${n}%`, vatPct: n => `VAT ${n}%`, and: ' and ', addedOnBill: ' added on the bill.',
+    summarize: 'Summarize bill', cancelOrder: 'Cancel order', cancelConfirm: 'Tap again to cancel this order', removeOne: 'Remove one', addOne: 'Add one',
+    menuTitle: 'Menu', menuHint: (n, r) => `${n} dishes at ${r}. Edits apply to new items; open orders keep the price they were rung up at.`,
+    dishName: 'Dish name', dishPh: 'e.g. Khao Pad Kai', price: 'Price (฿)', category: 'Category', catPh: 'Mains', addDish: 'Add dish',
+    name: 'Name', del: 'Delete', confirm: 'Confirm', noDishesH: 'No dishes yet', noDishes: 'Add the first dish above with its name and price.',
+    settingsHint: 'Restaurant details, tax, payment and language.', details: 'Details', restName: 'Restaurant name',
+    ppId: 'PromptPay ID', ppPh: 'Mobile 08x-xxx-xxxx or 13-digit tax ID', ppHint: 'Used to build the payment QR on each bill.',
+    ppExample: 'The number in the example restaurant is made up.', svcCharge: 'Service charge %', vat: 'VAT %',
+    language: 'Language', langHint: 'Applies to every restaurant on this device. Dish names stay as you typed them.',
+    data: 'Data', dataHint: 'This prototype keeps everything in this browser. Clearing site data removes it.',
+    delRest: 'Delete this restaurant', confirmDelRest: n => `Confirm delete ${n}`, reset: 'Reset example data', confirmReset: 'Confirm reset all',
+    close: 'Close', namePh: 'e.g. Krua Mae Somsri', ppOpt: 'PromptPay ID (optional)',
+    newRestHint: 'The new restaurant starts with four tables you can rearrange, and an empty menu.', create: 'Create restaurant',
+    bill: 'Bill', backToOrder: 'Back to order', total: 'TOTAL THB', noPP: 'Add a PromptPay ID in Restaurant settings to show a payment QR.',
+    scanHint: 'Customer scans with any Thai banking app. Amount is filled in.', paidQR: 'Mark as paid', paidCash: 'Paid in cash', qrFail: 'QR library did not load.',
+    paidToast: (l, a, c) => `${l} paid · ${a}${c ? ' cash' : ''}`, cancelled: 'Order cancelled', restDeleted: 'Restaurant deleted',
+    restored: 'Example data restored', added: n => `Added ${n}`, created: n => `${n} created. Add its menu next.`,
+    repTitle: 'Reports', repHint: r => `Paid bills at ${r}, last 30 days.`,
+    sales30: 'Sales, 30 days', bills30: 'Bills paid', avgBill: 'Average bill', today: 'Today', perDay: n => `${n} per day on average`,
+    billsN: n => `${n} bills`, qrShare: p => `${p}% paid by QR`,
+    dailyTitle: 'Paid per day', dailyTable: 'Day by day', dailySub: 'Select a bar or a day to see its bills.',
+    dayCol: 'Date', billsCol: 'Bills', qrCol: 'QR', cashCol: 'Cash', totalCol: 'Total',
+    topTitle: 'Dishes ordered, last 30 days', topSub: (n, d) => `${n} plates across ${d} dishes`, plates: n => `${n} sold`,
+    histTitle: 'Bill history', showingDay: d => `Showing ${d}`, showAll: 'Show all days', latest: n => `Latest ${n} bills`,
+    timeCol: 'Time', billCol: 'Bill', methodCol: 'Paid by', itemsCol: 'Items', cash: 'Cash', qr: 'QR',
+    noBillsH: 'No paid bills yet', noBills: 'Bills appear here after you mark an order as paid.', noBillsDay: 'No bills on this day.',
+    signInTitle: 'Sign in', signInHint: 'Use the mobile number the restaurant owner registered for you.', phone: 'Mobile number', next: 'Next',
+    phoneBad: 'Enter a 10-digit mobile number that starts with 0.', phoneUnknown: 'No staff account uses this number. Ask the owner to add you.',
+    noRest: 'Your account is not linked to a restaurant. Ask the owner to add you.',
+    hi: n => `Hi, ${n}`, enterPin: 'Enter your 6-digit PIN', pinWrong: n => `Wrong PIN. ${n} ${n === 1 ? 'try' : 'tries'} left.`,
+    locked: m => `Too many wrong PINs. Try again in ${m} min.`, notYou: 'Not you? Use another number',
+    forgotPin: 'Forgot your PIN? Tablestand support can give you a temporary one.', digitDel: 'Delete last digit',
+    lock: 'Lock', signOut: 'Sign out', autoLocked: 'Locked after 10 minutes without activity.', demoTitle: 'Example accounts (prototype only)',
+    role_owner: 'Owner', role_manager: 'Manager', role_cashier: 'Cashier', role_waiter: 'Waiter', nameReq: 'Enter a name.',
+    setPinTitle: 'Create your 6-digit PIN', setPinHint: 'Temporary PIN accepted. Choose your own 6 digits; you’ll use them every time you sign in.',
+    confirmPinTitle: 'Enter the same PIN again', pinMismatch: 'The PINs didn’t match. Choose your PIN again.',
+    pinWeak: 'That PIN is too easy to guess. Avoid repeated or sequential digits.', pinCreated: 'PIN saved. You’re signed in.',
+    welcomeTitle: n => `Welcome, ${n}`, welcomeHint: 'Create your first restaurant to get started. You can add more later.',
+    demoTemp: p => `temporary PIN ${p}`, tempHint: 'First time? Enter the temporary PIN you got from Tablestand.',
+    tempExpired: 'This temporary PIN has expired. Contact Tablestand support for a new one.', pinSameAsTemp: 'Choose a new PIN, not the temporary one.',
+    adminLink: 'Admin console (prototype)', adminTitle: 'Admin console',
+    adminHint: 'Create an account for each restaurant owner. You get a temporary PIN to pass on; the owner replaces it with their own at first sign-in.',
+    adminNote: 'In the real system, Tablestand admins use a separate console with its own protected sign-in.',
+    backToSignIn: '← Back to sign in', newOwner: 'New owner', ownerName: 'Owner name', firstRest: 'First restaurant (optional)',
+    createOwner: 'Create owner', owners: 'Owners', pinTempUntil: d => `Temporary until ${d}`, pinExpired: 'Temporary PIN expired', pinSetOn: d => `Own PIN since ${d}`, restsCol: 'Restaurants', createdCol: 'Created',
+    phoneTaken: 'An account already uses this number.', ownerCreated: n => `${n} created`, tempPinFor: n => `Temporary PIN for ${n}`,
+    tempPinNote: 'Give this to the owner by phone, LINE or in person. It works once, expires in 72 hours, and won’t be shown again.',
+    resetPin: 'New temporary PIN', confirmResetPin: 'Confirm', pinCleared: n => `New temporary PIN issued for ${n}`
+  },
+  th: {
+    restaurants: 'ร้านอาหาร', tablesDishes: (t, m) => `${t} โต๊ะ · ${m} เมนู`, addRest: 'เพิ่มร้านอาหาร', service: 'บริการ',
+    navFloor: 'ทานที่ร้าน · ผังโต๊ะ', navTake: 'สั่งกลับบ้าน', navMenu: 'เมนู', navReport: 'รายงาน', navSettings: 'ตั้งค่าร้าน',
+    footEx: 'ข้อมูลตัวอย่าง บันทึกไว้ในเบราว์เซอร์นี้เท่านั้น', foot: 'บันทึกไว้ในเบราว์เซอร์นี้เท่านั้น',
+    floorTitle: 'ผังโต๊ะ', floorEditHint: 'ลากโต๊ะเพื่อจัดผังร้าน เลือกโต๊ะเพื่อเปลี่ยนชื่อหรือลบ',
+    floorHint: (o, n) => `มีลูกค้า ${o} จาก ${n} โต๊ะ แตะที่โต๊ะเพื่อรับออเดอร์`,
+    addTable: '+ เพิ่มโต๊ะ', doneEdit: 'เสร็จสิ้น', editLayout: 'แก้ไขผัง', free: 'ว่าง', seated: 'มีลูกค้า',
+    zoneBar: 'บาร์ริมหน้าต่าง', zoneKitchen: 'ครัว · เคาน์เตอร์', floorTap: 'แตะที่โต๊ะเพื่อเปิดหรือเพิ่มออเดอร์',
+    stSeated: 'โต๊ะที่มีลูกค้า', stOpen: 'ยอดบนโต๊ะที่เปิดอยู่', stTake: 'กลับบ้านที่รออยู่', stLongest: 'เปิดนานที่สุด', seats: n => `${n} ที่นั่ง`,
+    tableName: 'ชื่อโต๊ะ', seatsL: 'จำนวนที่นั่ง', shape: 'รูปทรง', square: 'สี่เหลี่ยม', round: 'กลม', long: 'โต๊ะยาว',
+    openNoRemove: 'โต๊ะนี้มีออเดอร์ค้างอยู่ ต้องชำระเงินก่อนจึงจะลบได้', confirmRemove: 'ยืนยันการลบ', removeTable: 'ลบโต๊ะ',
+    gridTip: 'เคล็ดลับ: โต๊ะจะจัดชิดตามตารางอัตโนมัติ การเปลี่ยนแปลงบันทึกทันที',
+    takeTitle: 'สั่งกลับบ้าน', takeHint: 'ไม่ต้องใช้โต๊ะ แต่ละออเดอร์มีหมายเลขสำหรับรับอาหาร', newTake: '+ ออเดอร์กลับบ้านใหม่',
+    noName: 'ไม่ระบุชื่อ', noItems: 'ยังไม่มีรายการ', items: n => `${n} รายการ`,
+    takeEmptyH: 'ยังไม่มีออเดอร์กลับบ้าน', takeEmpty: 'กด “ออเดอร์กลับบ้านใหม่” เพื่อเริ่ม ออเดอร์จะอยู่ที่นี่จนกว่าจะชำระเงิน',
+    justNow: 'เมื่อสักครู่', mins: n => `${n} นาที`, hrs: (h, m) => `${h} ชม. ${m} นาที`,
+    back: '← กลับ', table: l => `โต๊ะ ${l}`, order: n => `ออเดอร์ ${n}`, takeLabel: n => `กลับบ้าน ${n}`,
+    eatHere: 'ทานที่ร้าน', takeaway: 'กลับบ้าน', openFor: a => `เปิดมา ${a}`, all: 'ทั้งหมด',
+    menuEmptyH: 'ยังไม่มีเมนู', menuEmptyA: 'เพิ่มรายการอาหารในหน้า ', menuEmptyB: ' ก่อน',
+    current: 'รายการที่สั่ง', custPh: 'ชื่อลูกค้า (ไม่บังคับ)', each: p => `${p} / ที่`, tapDishes: 'แตะเมนูเพื่อเพิ่มรายการ',
+    subtotal: 'ยอดรวม', svcPct: n => `ค่าบริการ ${n}%`, vatPct: n => `VAT ${n}%`, and: ' และ ', addedOnBill: ' คิดเพิ่มในบิล',
+    summarize: 'สรุปบิล', cancelOrder: 'ยกเลิกออเดอร์', cancelConfirm: 'แตะอีกครั้งเพื่อยืนยันการยกเลิก', removeOne: 'ลดหนึ่ง', addOne: 'เพิ่มหนึ่ง',
+    menuTitle: 'เมนู', menuHint: (n, r) => `${n} เมนูของ ${r} การแก้ไขมีผลกับรายการใหม่ ออเดอร์ที่เปิดอยู่ใช้ราคาเดิม`,
+    dishName: 'ชื่อเมนู', dishPh: 'เช่น ข้าวผัดไก่', price: 'ราคา (฿)', category: 'หมวดหมู่', catPh: 'อาหารจานหลัก', addDish: 'เพิ่มเมนู',
+    name: 'ชื่อ', del: 'ลบ', confirm: 'ยืนยัน', noDishesH: 'ยังไม่มีเมนู', noDishes: 'เพิ่มเมนูแรกด้านบน พร้อมชื่อและราคา',
+    settingsHint: 'ข้อมูลร้าน ภาษี การชำระเงิน และภาษา', details: 'ข้อมูลร้าน', restName: 'ชื่อร้าน',
+    ppId: 'พร้อมเพย์', ppPh: 'เบอร์มือถือ หรือเลขผู้เสียภาษี 13 หลัก', ppHint: 'ใช้สร้าง QR สำหรับชำระเงินในแต่ละบิล',
+    ppExample: 'หมายเลขของร้านตัวอย่างเป็นเลขสมมติ', svcCharge: 'ค่าบริการ %', vat: 'VAT %',
+    language: 'ภาษา', langHint: 'ใช้กับทุกร้านในอุปกรณ์นี้ ชื่อเมนูแสดงตามที่พิมพ์ไว้',
+    data: 'ข้อมูล', dataHint: 'ต้นแบบนี้เก็บข้อมูลทั้งหมดไว้ในเบราว์เซอร์นี้ การล้างข้อมูลเว็บไซต์จะลบข้อมูลทั้งหมด',
+    delRest: 'ลบร้านนี้', confirmDelRest: n => `ยืนยันการลบ ${n}`, reset: 'คืนค่าข้อมูลตัวอย่าง', confirmReset: 'ยืนยันการคืนค่าทั้งหมด',
+    close: 'ปิด', namePh: 'เช่น ครัวแม่สมศรี', ppOpt: 'พร้อมเพย์ (ไม่บังคับ)',
+    newRestHint: 'ร้านใหม่เริ่มต้นด้วย 4 โต๊ะที่จัดผังได้ และเมนูว่าง', create: 'สร้างร้าน',
+    bill: 'บิล', backToOrder: 'กลับไปที่ออเดอร์', total: 'รวมทั้งสิ้น (บาท)', noPP: 'เพิ่มพร้อมเพย์ในหน้าตั้งค่าร้านเพื่อแสดง QR ชำระเงิน',
+    scanHint: 'ลูกค้าสแกนด้วยแอปธนาคารใดก็ได้ ยอดเงินกรอกให้อัตโนมัติ', paidQR: 'ชำระแล้ว', paidCash: 'ชำระเป็นเงินสด', qrFail: 'โหลด QR ไม่สำเร็จ',
+    paidToast: (l, a, c) => `${l} ชำระแล้ว · ${a}${c ? ' เงินสด' : ''}`, cancelled: 'ยกเลิกออเดอร์แล้ว', restDeleted: 'ลบร้านแล้ว',
+    restored: 'คืนค่าข้อมูลตัวอย่างแล้ว', added: n => `เพิ่ม ${n} แล้ว`, created: n => `สร้าง ${n} แล้ว เพิ่มเมนูต่อได้เลย`,
+    repTitle: 'รายงาน', repHint: r => `บิลที่ชำระแล้วของ ${r} ย้อนหลัง 30 วัน`,
+    sales30: 'ยอดขาย 30 วัน', bills30: 'จำนวนบิล', avgBill: 'เฉลี่ยต่อบิล', today: 'วันนี้', perDay: n => `เฉลี่ยวันละ ${n}`,
+    billsN: n => `${n} บิล`, qrShare: p => `ชำระผ่าน QR ${p}%`,
+    dailyTitle: 'ยอดชำระรายวัน', dailyTable: 'รายละเอียดแต่ละวัน', dailySub: 'เลือกแท่งกราฟหรือวันที่เพื่อดูบิลของวันนั้น',
+    dayCol: 'วันที่', billsCol: 'บิล', qrCol: 'QR', cashCol: 'เงินสด', totalCol: 'รวม',
+    topTitle: 'เมนูที่ถูกสั่ง 30 วันล่าสุด', topSub: (n, d) => `รวม ${n} จาน จาก ${d} เมนู`, plates: n => `ขายได้ ${n}`,
+    histTitle: 'ประวัติบิล', showingDay: d => `แสดงวันที่ ${d}`, showAll: 'แสดงทุกวัน', latest: n => `บิลล่าสุด ${n} รายการ`,
+    timeCol: 'เวลา', billCol: 'บิล', methodCol: 'ชำระโดย', itemsCol: 'รายการ', cash: 'เงินสด', qr: 'QR',
+    noBillsH: 'ยังไม่มีบิลที่ชำระ', noBills: 'บิลจะแสดงที่นี่หลังจากกดชำระเงิน', noBillsDay: 'ไม่มีบิลในวันนี้',
+    signInTitle: 'เข้าสู่ระบบ', signInHint: 'ใช้เบอร์มือถือที่เจ้าของร้านลงทะเบียนไว้ให้คุณ', phone: 'เบอร์มือถือ', next: 'ถัดไป',
+    phoneBad: 'กรอกเบอร์มือถือ 10 หลักที่ขึ้นต้นด้วย 0', phoneUnknown: 'ไม่พบพนักงานที่ใช้เบอร์นี้ ติดต่อเจ้าของร้านเพื่อเพิ่มบัญชี',
+    noRest: 'บัญชีของคุณยังไม่ได้ผูกกับร้านใด ติดต่อเจ้าของร้าน',
+    hi: n => `สวัสดี ${n}`, enterPin: 'ใส่รหัส PIN 6 หลัก', pinWrong: n => `รหัส PIN ไม่ถูกต้อง ลองได้อีก ${n} ครั้ง`,
+    locked: m => `ใส่รหัสผิดหลายครั้งเกินไป ลองใหม่ใน ${m} นาที`, notYou: 'ไม่ใช่คุณ? ใช้เบอร์อื่น',
+    forgotPin: 'ลืมรหัส PIN? ติดต่อฝ่ายดูแลระบบ Tablestand เพื่อขอรหัสชั่วคราว', digitDel: 'ลบตัวเลขล่าสุด',
+    lock: 'ล็อก', signOut: 'ออกจากระบบ', autoLocked: 'ล็อกอัตโนมัติเมื่อไม่มีการใช้งาน 10 นาที', demoTitle: 'บัญชีตัวอย่าง (เฉพาะต้นแบบ)',
+    role_owner: 'เจ้าของร้าน', role_manager: 'ผู้จัดการ', role_cashier: 'แคชเชียร์', role_waiter: 'พนักงานเสิร์ฟ', nameReq: 'กรอกชื่อ',
+    setPinTitle: 'ตั้งรหัส PIN 6 หลัก', setPinHint: 'รหัสชั่วคราวถูกต้อง ตั้งรหัส 6 หลักของคุณเอง ใช้ทุกครั้งที่เข้าสู่ระบบ',
+    confirmPinTitle: 'ใส่รหัส PIN เดิมอีกครั้ง', pinMismatch: 'รหัส PIN ไม่ตรงกัน กรุณาตั้งใหม่อีกครั้ง',
+    pinWeak: 'รหัส PIN นี้เดาง่ายเกินไป หลีกเลี่ยงเลขซ้ำหรือเลขเรียง', pinCreated: 'บันทึกรหัส PIN แล้ว เข้าสู่ระบบเรียบร้อย',
+    welcomeTitle: n => `ยินดีต้อนรับ ${n}`, welcomeHint: 'สร้างร้านแรกเพื่อเริ่มใช้งาน เพิ่มร้านอื่นได้ภายหลัง',
+    demoTemp: p => `PIN ชั่วคราว ${p}`, tempHint: 'เข้าใช้ครั้งแรก? ใส่รหัส PIN ชั่วคราวที่ได้รับจาก Tablestand',
+    tempExpired: 'รหัส PIN ชั่วคราวหมดอายุแล้ว ติดต่อฝ่ายดูแลระบบ Tablestand เพื่อขอรหัสใหม่', pinSameAsTemp: 'ตั้งรหัสใหม่ที่ไม่ใช่รหัสชั่วคราว',
+    adminLink: 'หน้าผู้ดูแลระบบ (ต้นแบบ)', adminTitle: 'ผู้ดูแลระบบ',
+    adminHint: 'สร้างบัญชีให้เจ้าของร้านแต่ละราย คุณจะได้รหัส PIN ชั่วคราวเพื่อส่งให้เจ้าของร้าน ซึ่งจะเปลี่ยนเป็นรหัสของตัวเองเมื่อเข้าสู่ระบบครั้งแรก',
+    adminNote: 'ในระบบจริง ผู้ดูแลระบบ Tablestand ใช้หน้าแยกที่มีการเข้าสู่ระบบที่ปลอดภัยของตัวเอง',
+    backToSignIn: '← กลับไปหน้าเข้าสู่ระบบ', newOwner: 'เจ้าของร้านใหม่', ownerName: 'ชื่อเจ้าของร้าน', firstRest: 'ร้านแรก (ไม่บังคับ)',
+    createOwner: 'สร้างบัญชีเจ้าของร้าน', owners: 'เจ้าของร้าน', pinTempUntil: d => `ชั่วคราว ถึง ${d}`, pinExpired: 'PIN ชั่วคราวหมดอายุ', pinSetOn: d => `ใช้ PIN ของตัวเองตั้งแต่ ${d}`, restsCol: 'ร้าน', createdCol: 'สร้างเมื่อ',
+    phoneTaken: 'เบอร์นี้มีบัญชีอยู่แล้ว', ownerCreated: n => `สร้างบัญชี ${n} แล้ว`, tempPinFor: n => `รหัส PIN ชั่วคราวของ ${n}`,
+    tempPinNote: 'ส่งรหัสนี้ให้เจ้าของร้านทางโทรศัพท์ LINE หรือบอกโดยตรง ใช้ได้ครั้งเดียว หมดอายุใน 72 ชั่วโมง และจะไม่แสดงอีก',
+    resetPin: 'ออก PIN ชั่วคราวใหม่', confirmResetPin: 'ยืนยัน', pinCleared: n => `ออก PIN ชั่วคราวใหม่ให้ ${n} แล้ว`
+  }
+};
+function L(k, ...a) { const v = (DICT[S.lang] || DICT.en)[k] ?? DICT.en[k] ?? k; return typeof v === 'function' ? v(...a) : v; }
+const loc = () => S.lang === 'th' ? 'th-TH' : 'en-GB';
+
+/* ---------- state ---------- */
+const KEY = 'tablestand-pos-v5';
+const uid = () => Math.random().toString(36).slice(2, 9);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = (n, d) => '฿' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d ?? (Number.isInteger(+n) ? 0 : 2), maximumFractionDigits: 2});
+const r2 = n => Math.round(n * 100) / 100;
+// Prototype-only PIN hash so PINs aren't stored as plain text in the browser.
+// A real backend checks the PIN on the server with argon2id/bcrypt.
+const cyrb53 = (str, seed = 0) => {
+  let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0, ch; i < str.length; i++) { ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507); h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507); h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+};
+const pinHash = (phone, pin) => cyrb53('tablestand:' + phone + ':' + pin);
+const digits = s => String(s || '').replace(/\D/g, '');
+const fmtPhone = d => (d = digits(d)).length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : d;
+// Example owner accounts for the prototype: [phone, PIN]. The second is new: it still has the admin's temporary PIN.
+const DEMO = [['0811111111', '258014'], ['0899999999', '731590']];
+const dayKey = ts => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const fmtDay = (ts, o) => new Date(ts).toLocaleDateString(loc(), o || {weekday: 'short', day: 'numeric', month: 'short'});
+const fmtTime = ts => new Date(ts).toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'});
+
+function totalsOf(r, items) {
+  const s = r2(items.reduce((a, i) => a + i.price * i.qty, 0)), svc = r2(s * (r.service || 0) / 100), vat = r2((s + svc) * (r.vat || 0) / 100);
+  return {s, svc, vat, total: r2(s + svc + vat)};
+}
+
+function seedHistory(r, perDay) {
+  let x = 20261128; const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const pop = r.menu.map((m, i) => ({m, w: 1 + ((i * 7) % 5) + (m.cat === 'Drinks' ? 3 : 0)}));
+  const W = pop.reduce((a, p) => a + p.w, 0);
+  const pick = () => { let v = rnd() * W; for (const p of pop) { if ((v -= p.w) <= 0) return p.m; } return pop[0].m; };
+  const now = new Date(), out = [];
+  for (let back = 29; back >= 0; back--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+    const wknd = d.getDay() === 0 || d.getDay() === 6;
+    let n = Math.round(perDay[0] + rnd() * (perDay[1] - perDay[0]) + (wknd ? perDay[1] * 0.4 : 0));
+    let seqT = 1;
+    for (let k = 0; k < n; k++) {
+      const ts = d.getTime() + (11 * 60 + rnd() * 600) * 60000;
+      if (ts > Date.now() - 30 * 60000) continue;
+      const items = [], lines = 1 + Math.floor(rnd() * 4);
+      for (let j = 0; j < lines; j++) {
+        const m = pick(), ex = items.find(i => i.menuId === m.id);
+        ex ? ex.qty++ : items.push({menuId: m.id, name: m.name, price: m.price, qty: 1 + (rnd() < 0.3 ? 1 : 0)});
+      }
+      const take = rnd() < 0.3;
+      out.push({id: uid(), type: take ? 'take' : 'dine', ref: take ? 'T-' + String(seqT++).padStart(3, '0') : r.tables[Math.floor(rnd() * r.tables.length)].label,
+        method: rnd() < 0.7 ? 'qr' : 'cash', paidAt: Math.round(ts), items, total: totalsOf(r, items).total});
+    }
+  }
+  return out.sort((a, b) => a.paidAt - b.paidAt);
+}
+
+function seed() {
+  const m = (name, price, cat) => ({id: uid(), name, price, cat});
+  const t = (label, seats, shape, x, y) => ({id: uid(), label, seats, shape, x, y});
+  const a = {
+    id: uid(), name: 'Baan Suan Kitchen', promptpay: '0812345678', service: 10, vat: 7, seq: 1, history: [],
+    menu: [
+      m('Pad Kra Pao Moo Saap', 70, 'Mains'), m('Pad Thai Goong', 90, 'Mains'), m('Green Curry Chicken', 85, 'Mains'),
+      m('Khao Man Gai', 60, 'Mains'), m('Tom Yum Goong', 150, 'Mains'), m('Som Tam Thai', 55, 'Salads'),
+      m('Larb Moo', 70, 'Salads'), m('Yum Woon Sen', 75, 'Salads'), m('Thai Iced Tea', 35, 'Drinks'),
+      m('Lime Soda', 30, 'Drinks'), m('Water', 15, 'Drinks'), m('Singha Beer', 90, 'Drinks'),
+      m('Mango Sticky Rice', 80, 'Desserts'), m('Coconut Ice Cream', 45, 'Desserts')
+    ],
+    tables: [
+      t('1', 2, 'square', 60, 60), t('2', 2, 'square', 190, 60), t('3', 4, 'square', 320, 60), t('4', 4, 'square', 450, 60),
+      t('5', 6, 'long', 60, 230), t('6', 6, 'long', 250, 230), t('7', 4, 'round', 470, 230), t('8', 8, 'long', 60, 420),
+      t('B1', 2, 'round', 760, 90), t('B2', 2, 'round', 760, 220)
+    ],
+    orders: []
+  };
+  const pk = a.menu;
+  a.orders.push({id: uid(), type: 'dine', tableId: a.tables[2].id, createdAt: Date.now() - 23 * 60000,
+    items: [{menuId: pk[0].id, name: pk[0].name, price: 70, qty: 2}, {menuId: pk[5].id, name: pk[5].name, price: 55, qty: 1}, {menuId: pk[8].id, name: pk[8].name, price: 35, qty: 2}]});
+  a.orders.push({id: uid(), type: 'dine', tableId: a.tables[5].id, createdAt: Date.now() - 8 * 60000,
+    items: [{menuId: pk[4].id, name: pk[4].name, price: 150, qty: 1}, {menuId: pk[2].id, name: pk[2].name, price: 85, qty: 2}, {menuId: pk[11].id, name: pk[11].name, price: 90, qty: 3}]});
+  a.orders.push({id: uid(), type: 'take', number: 'T-001', customer: 'Khun Nok', createdAt: Date.now() - 5 * 60000,
+    items: [{menuId: pk[1].id, name: pk[1].name, price: 90, qty: 1}, {menuId: pk[3].id, name: pk[3].name, price: 60, qty: 2}]});
+  a.seq = 2;
+  a.history = seedHistory(a, [6, 13]);
+  const b = {
+    id: uid(), name: 'Noodle Corner', promptpay: '', service: 0, vat: 0, seq: 1, history: [],
+    menu: [m('Boat Noodles (Beef)', 50, 'Noodles'), m('Tom Yum Noodles', 60, 'Noodles'), m('Egg Noodles with Wonton', 55, 'Noodles'),
+      m('Fried Wontons', 45, 'Sides'), m('Thai Iced Coffee', 40, 'Drinks'), m('Water', 10, 'Drinks')],
+    tables: [t('1', 4, 'square', 60, 60), t('2', 4, 'square', 200, 60), t('3', 4, 'square', 340, 60), t('4', 2, 'round', 60, 220), t('5', 2, 'round', 200, 220), t('6', 6, 'long', 340, 220)],
+    orders: []
+  };
+  b.history = seedHistory(b, [10, 20]);
+  const day = 864e5;
+  const user = (name, [phone, pin], roles, ageDays, temp) => ({id: uid(), name, phone, pinHash: pinHash(phone, pin), pinTemp: !!temp,
+    pinExpires: temp ? Date.now() + 72 * 36e5 : null, pinSetAt: temp ? null : Date.now() - (ageDays - 1) * day,
+    roles, failed: 0, lockedUntil: 0, createdAt: Date.now() - ageDays * day});
+  const users = [
+    user('Somchai', DEMO[0], {[a.id]: 'owner', [b.id]: 'owner'}, 40),   // roles map per restaurant: staff roles can be added later
+    user('Malee', DEMO[1], {}, 1, true)   // created by an admin, still on the temporary PIN
+  ];
+  return {restaurants: [a, b], users, currentId: a.id, example: true, lastPhone: '', lang: (S0 && S0.lang) || 'en'};
+}
+function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && s.restaurants ? s : null; } catch (e) { return null; } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+let S0 = null;
+let S = load() || seed();
+S0 = S; if (!S.lang) S.lang = 'en';
+const freshUI = view => ({view: view || 'floor', edit: false, sel: null, ctx: null, cat: '__all', armed: null, day: null, openBill: null});
+let ui = freshUI();
+const userByPhone = p => S.users.find(u => u.phone === p);
+const newAuth = (phone) => {
+  const u = phone && userByPhone(phone);
+  return {userId: null, step: u ? 'pin' : 'phone', phone: u ? phone : '', pin: '', newPin: '', error: '', shake: false};
+};
+let AUTH = newAuth(S.lastPhone);   // signed-in state lives in memory only: reloading asks for the PIN again
+const ME = () => S.users.find(u => u.id === AUTH.userId);
+const myRests = () => { const u = ME(); return u ? S.restaurants.filter(r => u.roles[r.id]) : []; };
+const R = () => { const m = myRests(); return m.find(r => r.id === S.currentId) || m[0] || S.restaurants[0]; };
+const role = () => ME()?.roles[R().id];
+const canManage = () => ['owner', 'manager'].includes(role());
+const isOwnerAnywhere = () => Object.values(ME()?.roles || {}).includes('owner');
+const sub = o => r2(o.items.reduce((s, i) => s + i.price * i.qty, 0));
+const count = o => o.items.reduce((s, i) => s + i.qty, 0);
+const tableOrder = (r, tid) => r.orders.find(o => o.type === 'dine' && o.tableId === tid);
+const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? L('justNow') : m < 60 ? L('mins', m) : L('hrs', Math.floor(m / 60), m % 60); };
+const totals = (r, o) => totalsOf(r, o.items);
+const histLabel = h => h.type === 'dine' ? L('table', h.ref) : h.type === 'take' ? L('takeLabel', h.ref) : (h.label || '');
+
+/* ---------- PromptPay (EMVCo) payload ---------- */
+function f(id, v) { return id + String(v.length).padStart(2, '0') + v; }
+function crc16(str) {
+  let c = 0xFFFF;
+  for (let i = 0; i < str.length; i++) { c ^= str.charCodeAt(i) << 8; for (let j = 0; j < 8; j++) c = (c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1) & 0xFFFF; }
+  return c.toString(16).toUpperCase().padStart(4, '0');
+}
+function promptpayPayload(id, amount) {
+  const d = String(id).replace(/\D/g, '');
+  let acc;
+  if (d.length === 10 && d[0] === '0') acc = f('01', ('0000000000000' + '66' + d.slice(1)).slice(-13));
+  else if (d.length === 13) acc = f('02', d);
+  else if (d.length === 15) acc = f('03', d);
+  else return null;
+  const p = f('00', '01') + f('01', '12') + f('29', f('00', 'A000000677010111') + acc) + f('53', '764') + f('54', amount.toFixed(2)) + f('58', 'TH') + '6304';
+  return p + crc16(p);
+}
+
+/* ---------- render ---------- */
+const $app = document.getElementById('app'), $layer = document.getElementById('layer');
+function render() {
+  save(); document.documentElement.lang = S.lang;
+  if (!AUTH.userId) {
+    $app.className = ''; $app.innerHTML = authView();
+    const p = document.getElementById('phone'); if (p) { p.focus(); p.setSelectionRange(p.value.length, p.value.length); }
+    return;
+  }
+  if (!myRests().length) {   // new owner with no restaurant yet
+    $app.className = ''; $app.innerHTML = onboardingView(); document.getElementById('nr-name')?.focus(); return;
+  }
+  $app.className = 'app';
+  $app.innerHTML = sidebar() + '<main id="main">' + mainView() + '</main>';
+  if (ui.view === 'floor') bindFloor();
+  if (ui.view === 'report') bindReport();
+}
+
+function sidebar() {
+  const r = R();
+  const dine = r.orders.filter(o => o.type === 'dine' && o.items.length).length;
+  const take = r.orders.filter(o => o.type === 'take').length;
+  const nav = [['floor', L('navFloor'), dine], ['takeaway', L('navTake'), take], ['menu', L('navMenu'), 0], ['report', L('navReport'), 0], ['settings', L('navSettings'), 0]].filter(([v]) => canManage() || v === 'floor' || v === 'takeaway');
+  const on = v => ui.view === v || (ui.view === 'order' && ui.ctx && ((v === 'floor' && ui.ctx.type === 'dine') || (v === 'takeaway' && ui.ctx.type === 'take')));
+  return `<aside>
+    <div class="brand"><i></i>Tablestand</div>
+    <div class="rest-wrap stack" style="gap:8px">
+      <div class="label">${L('restaurants')}</div>
+      <div class="rest-list">
+        ${myRests().map(x => `<button class="rest ${x.id === r.id ? 'on' : ''}" data-act="pick-rest" data-id="${x.id}">
+          <span class="av">${esc((x.name.trim()[0] || '?').toUpperCase())}</span>
+          <span>${esc(x.name)}<small>${L('tablesDishes', x.tables.length, x.menu.length)}</small></span></button>`).join('')}
+        ${isOwnerAnywhere() ? `<button class="rest" data-act="add-rest"><span class="av">+</span><span>${L('addRest')}</span></button>` : ''}
+      </div>
+    </div>
+    <nav class="nav">
+      <div class="label" style="padding:0 2px 6px">${L('service')}</div>
+      ${nav.map(([v, l, n]) => `<button class="${on(v) ? 'on' : ''}" data-act="go" data-view="${v}"><span>${l}</span>${n ? `<span class="pill num">${n}</span>` : ''}</button>`).join('')}
+    </nav>
+    <div class="side-foot">
+      <div class="seg" role="group" aria-label="${L('language')}">${['en', 'th'].map(l => `<button class="${S.lang === l ? 'on' : ''}" data-act="lang" data-lang="${l}">${l === 'en' ? 'EN' : 'TH'}</button>`).join('')}</div>
+      <div class="me"><span class="av">${esc((ME().name.trim()[0] || '?').toUpperCase())}</span><span>${esc(ME().name)}<small>${L('role_' + role())}</small></span></div>
+      <div class="row"><button class="btn" data-act="lock">${L('lock')}</button><button class="btn ghost" data-act="sign-out">${L('signOut')}</button></div>
+      <span class="foot-note">${S.example ? L('footEx') : L('foot')}</span>
+    </div>
+  </aside>`;
+}
+
+function mainView() {
+  if (['menu', 'report', 'settings'].includes(ui.view) && !canManage()) ui.view = 'floor';
+  switch (ui.view) {
+    case 'floor': return floorView();
+    case 'takeaway': return takeawayView();
+    case 'order': return orderView();
+    case 'menu': return menuView();
+    case 'report': return reportView();
+    case 'settings': return settingsView();
+  }
+}
+
+const SIZE = {square: [92, 92], round: [96, 96], long: [150, 92]};
+function chairs(t, w, h) {
+  const n = t.seats, dots = [];
+  if (t.shape === 'round') {
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 - Math.PI / 2; dots.push([w / 2 + 9 + Math.cos(a) * (w / 2 + 3), h / 2 + 9 + Math.sin(a) * (h / 2 + 3)]); }
+  } else {
+    const top = Math.ceil(n / 2), bot = n - top;
+    for (let i = 0; i < top; i++) dots.push([9 + (w / (top + 1)) * (i + 1), 3]);
+    for (let i = 0; i < bot; i++) dots.push([9 + (w / (bot + 1)) * (i + 1), h + 15]);
+  }
+  return `<svg class="chairs" width="${w + 18}" height="${h + 18}" aria-hidden="true">${dots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--floor-dot)"/>`).join('')}</svg>`;
+}
+
+function floorView() {
+  const r = R();
+  const occ = r.tables.filter(t => { const o = tableOrder(r, t.id); return o && o.items.length; }).length;
+  const dineOpen = r.orders.filter(o => o.type === 'dine' && o.items.length);
+  const openTotal = dineOpen.reduce((a, o) => a + sub(o), 0), oldest = Math.min(...dineOpen.map(o => o.createdAt));
+  const takeN = r.orders.filter(o => o.type === 'take').length;
+  const sel = r.tables.find(t => t.id === ui.sel);
+  return `<div class="head">
+      <div><h1>${L('floorTitle')}</h1><p>${ui.edit ? L('floorEditHint') : L('floorTap')}</p></div>
+      <div class="row">
+        ${ui.edit ? `<button class="btn" data-act="add-table">${L('addTable')}</button><button class="btn pri" data-act="edit-floor">${L('doneEdit')}</button>`
+                  : `<div class="legend"><span><b style="background:var(--surface);border:1px solid var(--line)"></b>${L('free')}</span><span><b style="background:var(--busy)"></b>${L('seated')}</span></div><button class="btn" data-act="edit-floor">${L('editLayout')}</button>`}
+      </div>
+    </div>
+    ${ui.edit ? '' : `<div class="tiles" style="margin-bottom:14px">
+      <div class="tile"><div class="k">${L('stSeated')}</div><div class="v num">${occ}<span class="s"> / ${r.tables.length}</span></div></div>
+      <div class="tile"><div class="k">${L('stOpen')}</div><div class="v num">${money(Math.round(openTotal))}</div></div>
+      <div class="tile"><div class="k">${L('stTake')}</div><div class="v num">${takeN}</div></div>
+      <div class="tile"><div class="k">${L('stLongest')}</div><div class="v num">${dineOpen.length ? ago(oldest) : '–'}</div></div>
+    </div>`}
+    <div class="floor-wrap"><div class="floor ${ui.edit ? 'edit' : ''}" id="floor">
+      <div class="zone" style="left:700px;top:30px;width:230px;height:330px">${L('zoneBar')}</div>
+      <div class="zone" style="left:700px;top:400px;width:230px;height:170px">${L('zoneKitchen')}</div>
+      ${r.tables.map(t => {
+        const [w, h] = SIZE[t.shape] || SIZE.square;
+        const o = tableOrder(r, t.id), busy = o && o.items.length;
+        return `<div class="tbl ${t.shape} ${busy ? 'occ' : ''} ${ui.edit && ui.sel === t.id ? 'sel' : ''}" data-tid="${t.id}" tabindex="0" role="button" aria-label="${esc(L('table', t.label))}"
+          style="left:${t.x}px;top:${t.y}px;width:${w}px;height:${h}px">
+          ${chairs(t, w, h)}
+          <span class="t-l">${esc(t.label)}</span>
+          ${busy ? `<span class="t-a num">${money(sub(o))}</span><span class="t-s">${ago(o.createdAt)}</span>` : `<span class="t-s">${L('seats', t.seats)}</span>`}
+        </div>`;
+      }).join('')}
+    </div></div>
+    ${ui.edit && sel ? `<div class="edit-panel">
+      <label class="field"><span>${L('tableName')}</span><input type="text" id="t-label" value="${esc(sel.label)}" data-tfield="label"></label>
+      <label class="field"><span>${L('seatsL')}</span><input type="number" id="t-seats" min="1" max="20" value="${sel.seats}" data-tfield="seats"></label>
+      <label class="field"><span>${L('shape')}</span><select id="t-shape" data-tfield="shape">
+        ${['square', 'round', 'long'].map(s => `<option value="${s}" ${sel.shape === s ? 'selected' : ''}>${L(s)}</option>`).join('')}</select></label>
+      ${tableOrder(r, sel.id) ? `<p class="hint">${L('openNoRemove')}</p>`
+        : `<button class="btn danger" data-act="del-table">${ui.armed === 'del-table' ? L('confirmRemove') : L('removeTable')}</button>`}
+    </div>` : ui.edit ? `<p class="hint" style="margin-top:12px">${L('gridTip')}</p>` : ''}`;
+}
+
+function bindFloor() {
+  const fl = document.getElementById('floor'); if (!fl) return;
+  fl.querySelectorAll('.tbl').forEach(el => {
+    el.addEventListener('pointerdown', e => {
+      if (!ui.edit) return;
+      const r = R(), t = r.tables.find(x => x.id === el.dataset.tid);
+      e.preventDefault();
+      if (ui.sel !== t.id) { ui.sel = t.id; ui.armed = null; fl.querySelectorAll('.tbl').forEach(n => n.classList.toggle('sel', n === el)); }
+      const sx = e.clientX, sy = e.clientY, ox = t.x, oy = t.y, [w, h] = SIZE[t.shape];
+      el.setPointerCapture(e.pointerId);
+      const mv = ev => {
+        t.x = Math.max(0, Math.min(960 - w, Math.round((ox + ev.clientX - sx) / 12) * 12));
+        t.y = Math.max(0, Math.min(600 - h, Math.round((oy + ev.clientY - sy) / 12) * 12));
+        el.style.left = t.x + 'px'; el.style.top = t.y + 'px';
+      };
+      const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); render(); };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    });
+    el.addEventListener('click', () => { if (!ui.edit) openTable(el.dataset.tid); });
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' && !ui.edit) openTable(el.dataset.tid); });
+  });
+}
+
+function takeawayView() {
+  const r = R(), list = r.orders.filter(o => o.type === 'take').sort((a, b) => a.createdAt - b.createdAt);
+  return `<div class="head"><div><h1>${L('takeTitle')}</h1><p>${L('takeHint')}</p></div>
+      <button class="btn pri" data-act="new-take">${L('newTake')}</button></div>
+    ${list.length ? `<div class="cards">${list.map(o => `<button class="card" data-act="open-order" data-id="${o.id}">
+        <div class="top"><span class="no">${esc(o.number)}</span><span class="meta">${ago(o.createdAt)}</span></div>
+        <div>${o.customer ? `<b>${esc(o.customer)}</b>` : `<span class="meta">${L('noName')}</span>`}</div>
+        <div class="lines">${o.items.length ? o.items.map(i => `${i.qty}× ${esc(i.name)}`).join(', ') : L('noItems')}</div>
+        <div class="top"><span class="meta">${L('items', count(o))}</span><span class="tot num">${money(sub(o))}</span></div>
+      </button>`).join('')}</div>`
+      : `<div class="empty"><h3>${L('takeEmptyH')}</h3>${L('takeEmpty')}</div>`}`;
+}
+
+function currentOrder() {
+  const r = R(), c = ui.ctx; if (!c) return null;
+  if (c.orderId) return r.orders.find(o => o.id === c.orderId) || null;
+  if (c.tableId) return tableOrder(r, c.tableId) || null;
+  return null;
+}
+function openTable(tid) { ui.ctx = {type: 'dine', tableId: tid}; ui.view = 'order'; ui.cat = '__all'; ui.armed = null; render(); }
+
+function orderView() {
+  const r = R(), c = ui.ctx, o = currentOrder();
+  if (c.type === 'take' && !o) { ui.view = 'takeaway'; return takeawayView(); }
+  const table = c.tableId ? r.tables.find(t => t.id === c.tableId) : null;
+  const cats = ['__all', ...new Set(r.menu.map(m => m.cat || 'Other'))];
+  const items = r.menu.filter(m => ui.cat === '__all' || (m.cat || 'Other') === ui.cat);
+  const qtyOf = id => (o?.items.filter(i => i.menuId === id).reduce((s, i) => s + i.qty, 0)) || 0;
+  const t = o ? totals(r, o) : {s: 0};
+  const extras = [r.service ? L('svcPct', r.service) : '', r.vat ? L('vatPct', r.vat) : ''].filter(Boolean).join(L('and'));
+  return `<div class="head">
+      <div class="row" style="gap:14px"><button class="btn ghost" data-act="go" data-view="${c.type === 'dine' ? 'floor' : 'takeaway'}">${L('back')}</button>
+        <div><h1>${c.type === 'dine' ? esc(L('table', table?.label)) : esc(L('order', o.number))}</h1>
+        <p><span class="tag ${c.type}">${c.type === 'dine' ? L('eatHere') : L('takeaway')}</span> ${c.type === 'dine' ? '· ' + L('seats', table?.seats) : ''} ${o ? '· ' + L('openFor', ago(o.createdAt)) : ''}</p></div></div>
+    </div>
+    <div class="order">
+      <section style="min-width:0">
+        <div class="cats">${cats.map(x => `<button class="chip ${ui.cat === x ? 'on' : ''}" data-act="cat" data-cat="${esc(x)}">${x === '__all' ? L('all') : esc(x)}</button>`).join('')}</div>
+        ${r.menu.length ? `<div class="menu-grid">${items.map(m => `<button class="mi ${qtyOf(m.id) ? 'on' : ''}" data-act="add-item" data-id="${m.id}">
+            ${qtyOf(m.id) ? `<span class="q num">${qtyOf(m.id)}</span>` : ''}
+            <span class="n">${esc(m.name)}</span><span class="p num">${money(m.price)}</span></button>`).join('')}</div>`
+          : `<div class="empty"><h3>${L('menuEmptyH')}</h3>${L('menuEmptyA')}<a href="#" data-act="go" data-view="menu">${L('navMenu')}</a>${L('menuEmptyB')}</div>`}
+      </section>
+      <section class="ticket">
+        <div class="th">
+          <div class="row" style="justify-content:space-between"><h3 style="font-size:17px">${L('current')}</h3><span class="meta num">${L('items', o ? count(o) : 0)}</span></div>
+          ${c.type === 'take' ? `<input type="text" id="cust" placeholder="${esc(L('custPh'))}" value="${esc(o.customer || '')}" data-act-input="customer">` : ''}
+        </div>
+        <div class="tb">${o && o.items.length ? o.items.map((i, ix) => `<div class="tl">
+            <div><div class="n">${esc(i.name)}</div><div class="u num">${L('each', money(i.price))}</div></div>
+            <div class="qty"><button data-act="qty" data-ix="${ix}" data-d="-1" aria-label="${L('removeOne')}">−</button><span class="num">${i.qty}</span><button data-act="qty" data-ix="${ix}" data-d="1" aria-label="${L('addOne')}">+</button></div>
+            <div class="lt num">${money(i.price * i.qty)}</div></div>`).join('')
+          : `<p class="hint" style="padding:20px 16px">${L('tapDishes')}</p>`}</div>
+        <div class="tf">
+          <div class="sumrow big"><span>${L('subtotal')}</span><span class="num">${money(t.s, 2)}</span></div>
+          ${extras ? `<p class="hint">${extras}${L('addedOnBill')}</p>` : ''}
+          <button class="btn pri big" data-act="bill" ${o && o.items.length ? '' : 'disabled'}>${L('summarize')}</button>
+          ${o ? `<button class="btn ghost" data-act="cancel-order" style="justify-content:center;color:var(--danger)">${ui.armed === 'cancel' ? L('cancelConfirm') : L('cancelOrder')}</button>` : ''}
+        </div>
+      </section>
+    </div>`;
+}
+
+function menuView() {
+  const r = R(), cats = [...new Set(r.menu.map(m => m.cat || 'Other'))];
+  return `<div class="head"><div><h1>${L('menuTitle')}</h1><p>${esc(L('menuHint', r.menu.length, r.name))}</p></div></div>
+    <div class="stack" style="gap:16px">
+    <form class="panel addform" id="addform">
+      <label class="field"><span>${L('dishName')}</span><input type="text" id="m-name" required placeholder="${esc(L('dishPh'))}"></label>
+      <label class="field"><span>${L('price')}</span><input type="number" id="m-price" required min="0" step="0.25" placeholder="65"></label>
+      <label class="field"><span>${L('category')}</span><input type="text" id="m-cat" list="catlist" placeholder="${esc(L('catPh'))}"><datalist id="catlist">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
+      <button class="btn pri" type="submit">${L('addDish')}</button>
+    </form>
+    ${r.menu.length ? `<div class="panel scroll-x" style="padding:6px 8px"><table class="mtable"><thead><tr><th>${L('name')}</th><th style="width:120px">${L('price')}</th><th style="width:160px">${L('category')}</th><th></th></tr></thead><tbody>
+      ${cats.map(c => `<tr class="catrow"><td colspan="4">${esc(c)}</td></tr>` + r.menu.filter(m => (m.cat || 'Other') === c).map(m => `<tr>
+        <td><input type="text" id="mn-${m.id}" value="${esc(m.name)}" data-mfield="name" data-id="${m.id}"></td>
+        <td><input type="number" id="mp-${m.id}" min="0" step="0.25" value="${m.price}" data-mfield="price" data-id="${m.id}" class="num"></td>
+        <td><input type="text" id="mc-${m.id}" value="${esc(m.cat)}" list="catlist" data-mfield="cat" data-id="${m.id}"></td>
+        <td class="c"><button class="btn ghost" data-act="del-dish" data-id="${m.id}" style="color:var(--danger)">${ui.armed === 'dish-' + m.id ? L('confirm') : L('del')}</button></td></tr>`).join('')).join('')}
+    </tbody></table></div>` : `<div class="empty"><h3>${L('noDishesH')}</h3>${L('noDishes')}</div>`}
+    </div>`;
+}
+
+/* ---------- reports ---------- */
+function niceMax(v) {
+  if (v <= 0) return 100;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const k of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (k * p >= v) return k * p;
+  return 10 * p;
+}
+function reportData(r) {
+  const now = new Date(), days = [];
+  for (let back = 29; back >= 0; back--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+    days.push({key: dayKey(d), ts: d.getTime(), bills: [], total: 0, qr: 0, cash: 0});
+  }
+  const idx = Object.fromEntries(days.map((d, i) => [d.key, i]));
+  const start = days[0].ts;
+  const recent = r.history.filter(h => h.paidAt >= start);
+  const dishes = {};
+  for (const h of recent) {
+    const d = days[idx[dayKey(h.paidAt)]]; if (!d) continue;
+    d.bills.push(h); d.total = r2(d.total + h.total); h.method === 'cash' ? d.cash = r2(d.cash + h.total) : d.qr = r2(d.qr + h.total);
+    for (const i of h.items || []) {
+      const k = i.name; dishes[k] = dishes[k] || {name: k, qty: 0, sales: 0};
+      dishes[k].qty += i.qty; dishes[k].sales = r2(dishes[k].sales + i.qty * i.price);
+    }
+  }
+  return {days, recent, dishes: Object.values(dishes).sort((a, b) => b.qty - a.qty || b.sales - a.sales)};
+}
+
+function chartSVG(days) {
+  const W = 720, H = 230, pl = 52, pr = 8, pt = 12, pb = 28, iw = W - pl - pr, ih = H - pt - pb;
+  const max = niceMax(Math.max(...days.map(d => d.total))), step = iw / days.length, bw = Math.max(4, step - 4);
+  const y = v => pt + ih - (v / max) * ih;
+  const ticks = [0, .25, .5, .75, 1].map(f => f * max);
+  const bar = (x, top, w, h) => h <= 0 ? '' : `M${x},${top + h} V${top + Math.min(4, h)} Q${x},${top} ${x + Math.min(4, w / 2)},${top} H${x + w - Math.min(4, w / 2)} Q${x + w},${top} ${x + w},${top + Math.min(4, h)} V${top + h} Z`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L('dailyTitle'))}">
+    ${ticks.map(v => `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>
+      <text class="axis num" x="${pl - 8}" y="${y(v) + 4}" text-anchor="end">${v >= 1000 ? (v / 1000).toLocaleString('en-US', {maximumFractionDigits: 1}) + 'k' : v}</text>`).join('')}
+    <line x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}" stroke="var(--line)" stroke-width="1"/>
+    ${days.map((d, i) => {
+      const x = pl + i * step + (step - bw) / 2, top = y(d.total), h = pt + ih - top;
+      const dim = ui.day && ui.day !== d.key ? ' dim' : '';
+      return `<rect class="hit" x="${pl + i * step}" y="${pt}" width="${step}" height="${ih}" data-day="${d.key}" data-i="${i}" tabindex="0"/>
+        <path class="bar${dim}" d="${bar(x, top, bw, h)}"/>
+        ${(i % 5 === 4 || i === 29) ? `<text class="axis" x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(fmtDay(d.ts, {day: 'numeric', month: 'short'}))}</text>` : ''}`;
+    }).join('')}
+  </svg>`;
+}
+
+let REP = null;
+function reportView() {
+  const r = R(), rep = REP = reportData(r), {days, recent, dishes} = rep;
+  const sales = r2(recent.reduce((a, h) => a + h.total, 0));
+  const today = days[29], qrPct = sales ? Math.round(days.reduce((a, d) => a + d.qr, 0) / sales * 100) : 0;
+  const plates = dishes.reduce((a, d) => a + d.qty, 0), topQty = dishes[0]?.qty || 1;
+  const dayObj = ui.day ? days.find(d => d.key === ui.day) : null;
+  const bills = dayObj ? dayObj.bills.slice().reverse() : r.history.slice().reverse().slice(0, 50);
+  if (!r.history.length) return `<div class="head"><div><h1>${L('repTitle')}</h1><p>${esc(L('repHint', r.name))}</p></div></div>
+    <div class="empty"><h3>${L('noBillsH')}</h3>${L('noBills')}</div>`;
+  return `<div class="head"><div><h1>${L('repTitle')}</h1><p>${esc(L('repHint', r.name))}</p></div></div>
+    <div class="tiles">
+      <div class="tile"><div class="k">${L('sales30')}</div><div class="v num">${money(Math.round(sales))}</div><div class="s">${L('perDay', money(Math.round(sales / 30)))}</div></div>
+      <div class="tile"><div class="k">${L('bills30')}</div><div class="v num">${recent.length.toLocaleString('en-US')}</div><div class="s">${L('qrShare', qrPct)}</div></div>
+      <div class="tile"><div class="k">${L('avgBill')}</div><div class="v num">${money(recent.length ? Math.round(sales / recent.length) : 0)}</div><div class="s">${L('items', recent.length ? (recent.reduce((a, h) => a + (h.items || []).reduce((s, i) => s + i.qty, 0), 0) / recent.length).toFixed(1) : 0)}</div></div>
+      <div class="tile"><div class="k">${L('today')}</div><div class="v num">${money(Math.round(today.total))}</div><div class="s">${L('billsN', today.bills.length)}</div></div>
+    </div>
+    <div class="sec">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px"><div><h2 style="margin:0">${L('dailyTitle')}</h2><p class="hint">${L('dailySub')}</p></div>
+        ${ui.day ? `<button class="btn" data-act="day" data-day="">${L('showAll')}</button>` : ''}</div>
+      <div class="chart-wrap" id="chart">${chartSVG(days)}<div class="tip" id="tip" hidden></div></div>
+    </div>
+    <div class="rep-grid">
+      <div class="sec"><h2>${L('dailyTable')}</h2>
+        <div class="scroll-y scroll-x"><table class="mtable num"><thead><tr><th>${L('dayCol')}</th><th class="r">${L('billsCol')}</th><th class="r">${L('qrCol')}</th><th class="r">${L('cashCol')}</th><th class="r">${L('totalCol')}</th></tr></thead><tbody>
+        ${days.slice().reverse().map(d => `<tr class="clickrow ${d.bills.length ? '' : 'zero'} ${ui.day === d.key ? 'on' : ''}" data-act="day" data-day="${d.key}">
+          <td>${esc(fmtDay(d.ts))}</td><td class="r">${d.bills.length || '–'}</td><td class="r">${d.qr ? money(d.qr, 2) : '–'}</td><td class="r">${d.cash ? money(d.cash, 2) : '–'}</td><td class="r"><b>${d.total ? money(d.total, 2) : '–'}</b></td></tr>`).join('')}
+        </tbody></table></div>
+      </div>
+      <div class="sec"><h2 style="margin-bottom:2px">${L('topTitle')}</h2><p class="hint" style="margin-bottom:10px">${L('topSub', plates.toLocaleString('en-US'), dishes.length)}</p>
+        <div class="scroll-y">${dishes.length ? dishes.map((d, i) => `<div class="dish">
+          <span class="rk num">${i + 1}</span><span class="nm">${esc(d.name)}</span><span class="ct num">${d.qty.toLocaleString('en-US')}</span>
+          <span></span><span class="track"><i style="width:${Math.max(2, d.qty / topQty * 100)}%"></i></span>
+          <span></span><span class="rv num">${money(d.sales)}</span></div>`).join('') : `<p class="hint">${L('noBills')}</p>`}</div>
+      </div>
+    </div>
+    <div class="sec">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px"><div><h2 style="margin:0">${L('histTitle')}</h2>
+        <p class="hint">${dayObj ? esc(L('showingDay', fmtDay(dayObj.ts, {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}))) : L('latest', bills.length)}</p></div>
+        ${ui.day ? `<button class="btn" data-act="day" data-day="">${L('showAll')}</button>` : ''}</div>
+      ${bills.length ? `<div class="scroll-x"><table class="mtable num"><thead><tr><th>${L('dayCol')}</th><th>${L('timeCol')}</th><th>${L('billCol')}</th><th class="r">${L('itemsCol')}</th><th>${L('methodCol')}</th><th class="r">${L('totalCol')}</th></tr></thead><tbody>
+        ${bills.map(h => `<tr class="clickrow ${ui.openBill === h.id ? 'on' : ''}" data-act="open-bill" data-id="${h.id}">
+          <td>${esc(fmtDay(h.paidAt, {day: 'numeric', month: 'short'}))}</td><td>${fmtTime(h.paidAt)}</td><td>${esc(histLabel(h))}</td>
+          <td class="r">${(h.items || []).reduce((s, i) => s + i.qty, 0)}</td>
+          <td><span class="tag ${h.method === 'cash' ? '' : 'qr'}">${h.method === 'cash' ? L('cash') : L('qr')}</span></td>
+          <td class="r"><b>${money(h.total, 2)}</b></td></tr>
+          ${ui.openBill === h.id ? `<tr class="subrow"><td colspan="6">${(h.items || []).map(i => `${i.qty} × ${esc(i.name)} (${money(i.price * i.qty)})`).join(' · ')}</td></tr>` : ''}`).join('')}
+      </tbody></table></div>` : `<p class="hint">${L('noBillsDay')}</p>`}
+    </div>`;
+}
+
+function bindReport() {
+  const wrap = document.getElementById('chart'), tip = document.getElementById('tip'); if (!wrap) return;
+  const show = el => {
+    const d = REP.days[+el.dataset.i], wb = wrap.getBoundingClientRect(), bb = el.getBoundingClientRect();
+    const bar = el.nextElementSibling.getBoundingClientRect();
+    tip.innerHTML = `${esc(fmtDay(d.ts, {weekday: 'short', day: 'numeric', month: 'short'}))}<b class="num">${money(d.total, 2)}</b>${L('billsN', d.bills.length)}`;
+    tip.hidden = false;
+    const x = Math.min(Math.max(bb.left - wb.left + bb.width / 2, 70), wb.width - 70);
+    tip.style.left = x + 'px'; tip.style.top = Math.max(bar.top - wb.top, 40) + 'px';
+  };
+  wrap.querySelectorAll('.hit').forEach(el => {
+    el.addEventListener('mouseenter', () => show(el)); el.addEventListener('focus', () => show(el));
+    el.addEventListener('mouseleave', () => tip.hidden = true); el.addEventListener('blur', () => tip.hidden = true);
+    el.addEventListener('click', () => { ui.day = ui.day === el.dataset.day ? null : el.dataset.day; ui.openBill = null; render(); });
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') el.dispatchEvent(new Event('click')); });
+  });
+}
+
+function settingsView() {
+  const r = R();
+  return `<div class="head"><div><h1>${esc(r.name)}</h1><p>${L('settingsHint')}</p></div></div>
+    <div class="settings">
+      <div class="panel stack"><h2>${L('details')}</h2>
+        <label class="field"><span>${L('restName')}</span><input type="text" id="s-name" value="${esc(r.name)}" data-sfield="name"></label>
+        <label class="field"><span>${L('ppId')}</span><input type="text" id="s-pp" value="${esc(r.promptpay)}" placeholder="${esc(L('ppPh'))}" data-sfield="promptpay"></label>
+        <p class="hint">${L('ppHint')} ${S.example ? L('ppExample') : ''}</p>
+        <div class="two">
+          <label class="field"><span>${L('svcCharge')}</span><input type="number" id="s-svc" min="0" max="30" step="0.5" value="${r.service}" data-sfield="service"></label>
+          <label class="field"><span>${L('vat')}</span><input type="number" id="s-vat" min="0" max="20" step="0.5" value="${r.vat}" data-sfield="vat"></label>
+        </div>
+      </div>
+      <div class="panel stack"><h2>${L('language')}</h2>
+        <div class="seg" role="group" aria-label="${L('language')}" style="align-self:flex-start">
+          <button class="${S.lang === 'en' ? 'on' : ''}" data-act="lang" data-lang="en">English</button>
+          <button class="${S.lang === 'th' ? 'on' : ''}" data-act="lang" data-lang="th">ภาษาไทย</button>
+        </div>
+        <p class="hint">${L('langHint')}</p>
+      </div>
+      <div class="panel stack"><h2>${L('data')}</h2>
+        <p class="hint">${L('dataHint')}</p>
+        <div class="row">
+          ${S.restaurants.length > 1 && role() === 'owner' ? `<button class="btn danger" data-act="del-rest">${ui.armed === 'del-rest' ? esc(L('confirmDelRest', r.name)) : L('delRest')}</button>` : ''}
+          <button class="btn" data-act="reset">${ui.armed === 'reset' ? L('confirmReset') : L('reset')}</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------- sign-in ---------- */
+function langSeg() {
+  return `<div class="seg" role="group" aria-label="${L('language')}" style="align-self:center">${['en', 'th'].map(l => `<button type="button" class="${S.lang === l ? 'on' : ''}" data-act="lang" data-lang="${l}">${l === 'en' ? 'English' : 'ภาษาไทย'}</button>`).join('')}</div>`;
+}
+const isWeakPin = p => /^(\d)\1{5}$/.test(p) || '0123456789'.includes(p) || '9876543210'.includes(p);
+// Admin-issued one-time PIN. (Prototype: Math.random; the real server uses a secure random generator and stores only the hash.)
+const genTempPin = () => { let p; do { p = String(Math.floor(Math.random() * 1e6)).padStart(6, '0'); } while (isWeakPin(p)); return p; };
+function issueTempPin(u, pin) { u.pinHash = pinHash(u.phone, pin); u.pinTemp = true; u.pinExpires = Date.now() + 72 * 36e5; u.pinSetAt = null; u.failed = 0; u.lockedUntil = 0; }
+
+function authView() {
+  if (AUTH.step === 'admin') return adminView();
+  if (AUTH.step === 'phone') return `<div class="auth"><form class="auth-card" id="phoneform" novalidate>
+    <div class="brand"><i></i>Tablestand</div>
+    <div class="stack" style="gap:4px"><h1>${L('signInTitle')}</h1><p>${L('signInHint')}</p></div>
+    <label class="field" style="text-align:left"><span>${L('phone')}</span>
+      <input type="tel" inputmode="numeric" autocomplete="username" id="phone" class="phone-in num" placeholder="08x-xxx-xxxx" maxlength="12" value="${esc(fmtPhone(AUTH.phone))}"></label>
+    <p class="err" role="alert">${esc(AUTH.error)}</p>
+    <button class="btn pri big" type="submit">${L('next')}</button>
+    <div class="demo"><b>${L('demoTitle')}</b>${DEMO.map(([p, pin]) => { const u = userByPhone(p); return u ? `<button type="button" class="demo-row" data-act="demo" data-phone="${p}">
+      <span>${esc(u.name)}</span><span class="num">${fmtPhone(p)} · ${u.pinTemp ? L('demoTemp', pin) : 'PIN ' + pin}</span></button>` : ''; }).join('')}</div>
+    ${langSeg()}
+    <button type="button" class="btn ghost" data-act="admin-open" style="align-self:center">${L('adminLink')}</button>
+  </form></div>`;
+  const u = userByPhone(AUTH.phone);
+  if (!u && AUTH.step !== 'pin') { AUTH = newAuth(''); return authView(); }
+  // The name appears only after a correct PIN, or on a tablet that already remembers this number.
+  const first = AUTH.step !== 'pin', known = !!u && u.phone === S.lastPhone;
+  const prompt = AUTH.step === 'pin' ? L('enterPin') : AUTH.step === 'setpin' ? L('setPinTitle') : L('confirmPinTitle');
+  return `<div class="auth"><div class="auth-card">
+    ${first || known ? `<div class="avatar">${esc((u.name.trim()[0] || '?').toUpperCase())}</div>` : '<div class="brand"><i></i>Tablestand</div>'}
+    <div class="stack" style="gap:2px"><h1>${esc(first ? L('welcomeTitle', u.name) : known ? L('hi', u.name) : L('signInTitle'))}</h1><p class="num">${fmtPhone(AUTH.phone)}</p></div>
+    <div class="stack" style="gap:2px"><p style="color:var(--fg);font-weight:600">${prompt}</p>${AUTH.step === 'setpin' ? `<p class="hint">${L('setPinHint')}</p>` : AUTH.step === 'pin' ? `<p class="hint">${L('tempHint')}</p>` : ''}</div>
+    <div class="dots ${AUTH.shake ? 'shake' : ''}" role="img" aria-label="PIN ${AUTH.pin.length} / 6">${[0, 1, 2, 3, 4, 5].map(i => `<i class="${i < AUTH.pin.length ? 'on' : ''}"></i>`).join('')}</div>
+    <p class="err" role="alert">${esc(AUTH.error)}</p>
+    <div class="pad">${'123456789'.split('').map(k => `<button data-act="pin-key" data-k="${k}">${k}</button>`).join('')}
+      <span></span><button data-act="pin-key" data-k="0">0</button><button class="bk" data-act="pin-back" aria-label="${L('digitDel')}">⌫</button></div>
+    <button class="btn ghost" data-act="not-you" style="align-self:center">${L('notYou')}</button>
+    ${AUTH.step === 'pin' ? `<p class="hint">${L('forgotPin')}</p>` : ''}
+    ${langSeg()}
+  </div></div>`;
+}
+
+function shake() { AUTH.shake = true; render(); AUTH.shake = false; }
+function pinPress(k) {
+  if (k === 'back') { AUTH.pin = AUTH.pin.slice(0, -1); return render(); }
+  if (AUTH.pin.length < 6) { AUTH.pin += k; AUTH.error = ''; }
+  if (AUTH.pin.length < 6) return render();
+  if (AUTH.step === 'pin') return tryPin();
+  const pin = AUTH.pin; AUTH.pin = '';
+  if (AUTH.step === 'setpin') {
+    if (isWeakPin(pin)) { AUTH.error = L('pinWeak'); return shake(); }
+    if (pinHash(AUTH.phone, pin) === userByPhone(AUTH.phone).pinHash) { AUTH.error = L('pinSameAsTemp'); return shake(); }
+    AUTH.newPin = pin; AUTH.step = 'confirm'; return render();
+  }
+  // confirm step
+  if (pin !== AUTH.newPin) { AUTH.newPin = ''; AUTH.step = 'setpin'; AUTH.error = L('pinMismatch'); return shake(); }
+  const u = userByPhone(AUTH.phone);
+  u.pinHash = pinHash(u.phone, pin); u.pinTemp = false; u.pinExpires = null; u.pinSetAt = Date.now(); u.failed = 0; u.lockedUntil = 0; AUTH.newPin = '';
+  signIn(u); toast(L('pinCreated'));
+}
+let ghostFails = 0;   // an unknown number gets the same "wrong PIN" answer as a real account
+function tryPin() {
+  const u = userByPhone(AUTH.phone), now = Date.now(), pin = AUTH.pin;
+  AUTH.pin = '';
+  if (!u) { ghostFails = Math.min(ghostFails + 1, 4); AUTH.error = L('pinWrong', 5 - ghostFails); return shake(); }
+  if (u.lockedUntil > now) { AUTH.error = L('locked', Math.ceil((u.lockedUntil - now) / 60000)); return render(); }
+  if (pinHash(u.phone, pin) !== u.pinHash) {
+    u.failed = (u.failed || 0) + 1;
+    if (u.failed >= 5) { u.failed = 0; u.lockedUntil = now + 5 * 60000; AUTH.error = L('locked', 5); }
+    else AUTH.error = L('pinWrong', 5 - u.failed);
+    return shake();
+  }
+  u.failed = 0;
+  if (u.pinTemp) {   // admin's temporary PIN: the owner must choose their own before using the POS
+    if (u.pinExpires < now) { AUTH.error = L('tempExpired'); return render(); }
+    AUTH.step = 'setpin'; AUTH.error = ''; return render();
+  }
+  signIn(u);
+}
+let lastWho = null;
+function signIn(u) {
+  AUTH.userId = u.id; AUTH.error = ''; S.lastPhone = u.phone;
+  const m = myRests(); if (m.length && !m.some(r => r.id === S.currentId)) S.currentId = m[0].id;
+  if (lastWho !== u.id) ui = freshUI();   // unlocking as the same person keeps the screen they were on
+  lastWho = u.id; render();
+}
+function lock(msg) { AUTH = newAuth(AUTH.phone); AUTH.error = msg || ''; closeModal(); render(); }
+function signOut() { S.lastPhone = ''; AUTH = newAuth(''); closeModal(); render(); }
+
+/* ---------- first restaurant ---------- */
+function newRestaurant(name, promptpay, service, vat) {
+  const t = (label, x, y) => ({id: uid(), label, seats: 4, shape: 'square', x, y});
+  return {id: uid(), name, promptpay: promptpay || '', service: service || 0, vat: vat ?? 7, seq: 1, history: [], menu: [], orders: [],
+    tables: [t('1', 60, 60), t('2', 200, 60), t('3', 60, 200), t('4', 200, 200)]};
+}
+function restFields() {
+  return `<label class="field"><span>${L('restName')}</span><input type="text" id="nr-name" required placeholder="${esc(L('namePh'))}"></label>
+      <label class="field"><span>${L('ppOpt')}</span><input type="text" id="nr-pp" placeholder="${esc(L('ppPh'))}"></label>
+      <div class="two"><label class="field"><span>${L('svcCharge')}</span><input type="number" id="nr-svc" value="0" min="0" step="0.5"></label>
+      <label class="field"><span>${L('vat')}</span><input type="number" id="nr-vat" value="7" min="0" step="0.5"></label></div>
+      <p class="hint">${L('newRestHint')}</p>
+      <button class="btn pri big" type="submit">${L('create')}</button>`;
+}
+function onboardingView() {
+  return `<div class="auth"><div class="auth-card" style="width:min(440px,100%)">
+    <div class="brand"><i></i>Tablestand</div>
+    <div class="stack" style="gap:4px"><h1>${esc(L('welcomeTitle', ME().name))}</h1><p>${L('welcomeHint')}</p></div>
+    <form class="panel stack" id="restform" novalidate style="text-align:left">${restFields()}</form>
+    <div class="row" style="justify-content:space-between">${langSeg()}<button class="btn ghost" data-act="sign-out">${L('signOut')}</button></div>
+  </div></div>`;
+}
+
+/* ---------- admin console (prototype stand-in for the separate admin app) ---------- */
+function adminView() {
+  const users = S.users.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const restsOf = u => S.restaurants.filter(r => u.roles[r.id] === 'owner').map(r => esc(r.name)).join(', ') || '–';
+  const d = (ts, y) => esc(fmtDay(ts, y ? {day: 'numeric', month: 'short', year: 'numeric'} : {day: 'numeric', month: 'short'}));
+  return `<div class="admin"><div class="admin-in">
+    <div class="head"><div><div class="brand"><i></i>Tablestand <span class="tag">Admin</span></div>
+      <h1 style="margin-top:10px">${L('adminTitle')}</h1><p>${L('adminHint')}</p></div>
+      <div class="row">${langSeg()}<button class="btn" data-act="admin-exit">${L('backToSignIn')}</button></div></div>
+    <form class="panel stack" id="ownerform" novalidate><h2 style="margin:0">${L('newOwner')}</h2>
+      <div class="three">
+        <label class="field"><span>${L('ownerName')}</span><input type="text" id="ow-name"></label>
+        <label class="field"><span>${L('phone')}</span><input type="tel" inputmode="numeric" id="ow-phone" placeholder="08x-xxx-xxxx" maxlength="12"></label>
+        <label class="field"><span>${L('firstRest')}</span><input type="text" id="ow-rest" placeholder="${esc(L('namePh'))}"></label>
+      </div>
+      <p class="err" id="ow-err" role="alert"></p>
+      <button class="btn pri" type="submit" style="align-self:flex-start">${L('createOwner')}</button>
+    </form>
+    ${ui.tempShown ? `<div class="callout" role="status"><div class="stack" style="gap:4px"><b>${esc(L('tempPinFor', ui.tempShown.name))}</b>
+      <span class="hint" style="color:var(--fg)">${L('tempPinNote')}</span></div><span class="pin num">${ui.tempShown.pin}</span></div>` : ''}
+    <div class="panel" style="margin-top:16px"><h2>${L('owners')}</h2><div class="scroll-x"><table class="mtable">
+      <thead><tr><th>${L('ownerName')}</th><th>${L('phone')}</th><th>PIN</th><th>${L('restsCol')}</th><th>${L('createdCol')}</th><th></th></tr></thead><tbody>
+      ${users.map(u => `<tr><td><b>${esc(u.name)}</b></td><td class="num" style="white-space:nowrap">${fmtPhone(u.phone)}</td>
+        <td>${!u.pinTemp ? `<span class="tag qr">${L('pinSetOn', d(u.pinSetAt || u.createdAt))}</span>`
+          : u.pinExpires < Date.now() ? `<span class="tag" style="color:var(--danger)">${L('pinExpired')}</span>`
+          : `<span class="tag dine">${L('pinTempUntil', d(u.pinExpires))}</span>`}</td>
+        <td>${restsOf(u)}</td><td class="num" style="white-space:nowrap">${d(u.createdAt || Date.now(), true)}</td>
+        <td class="c"><button class="btn ghost" data-act="admin-reset" data-id="${u.id}" style="white-space:nowrap">${ui.armed === 'areset-' + u.id ? L('confirmResetPin') : L('resetPin')}</button></td></tr>`).join('')}
+      </tbody></table></div></div>
+    <p class="hint" style="margin-top:12px">${L('adminNote')}</p>
+  </div></div>`;
+}
+
+/* ---------- modals ---------- */
+function modal(html, cls) { $layer.innerHTML = `<div class="scrim" data-act="scrim"><div class="modal ${cls || ''}" role="dialog" aria-modal="true">${html}</div></div>`; const i = $layer.querySelector('input'); if (i) i.focus(); }
+function closeModal() { $layer.innerHTML = ''; }
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+
+function addRestModal() {
+  modal(`<div class="mh"><h2>${L('addRest')}</h2><button class="btn ghost" data-act="close">${L('close')}</button></div>
+    <form class="mb stack" id="restform">
+      <label class="field"><span>${L('restName')}</span><input type="text" id="nr-name" required placeholder="${esc(L('namePh'))}"></label>
+      <label class="field"><span>${L('ppOpt')}</span><input type="text" id="nr-pp" placeholder="${esc(L('ppPh'))}"></label>
+      <div class="two"><label class="field"><span>${L('svcCharge')}</span><input type="number" id="nr-svc" value="0" min="0" step="0.5"></label>
+      <label class="field"><span>${L('vat')}</span><input type="number" id="nr-vat" value="7" min="0" step="0.5"></label></div>
+      <p class="hint">${L('newRestHint')}</p>
+      <button class="btn pri big" type="submit">${L('create')}</button>
+    </form>`, 'sm');
+}
+
+function orderLabel(r, o) { return o.type === 'dine' ? L('table', r.tables.find(x => x.id === o.tableId)?.label || '') : L('takeLabel', o.number) + (o.customer ? ' · ' + o.customer : ''); }
+
+function billModal() {
+  const r = R(), o = currentOrder(); if (!o) return;
+  const t = totals(r, o), label = orderLabel(r, o);
+  const payload = r.promptpay ? promptpayPayload(r.promptpay, t.total) : null;
+  modal(`<div class="mh"><h2>${L('bill')} · ${esc(label)}</h2><button class="btn ghost" data-act="close">${L('backToOrder')}</button></div>
+    <div class="mb bill">
+      <div class="receipt num">
+        <div class="rh"><b>${esc(r.name)}</b>${new Date().toLocaleString(loc(), {dateStyle: 'medium', timeStyle: 'short'})}<br>${esc(label)}</div>
+        <hr>
+        ${o.items.map(i => `<div class="rl"><span>${i.qty} × ${esc(i.name)}</span><span>${(i.price * i.qty).toFixed(2)}</span></div>`).join('')}
+        <hr>
+        <div class="rl"><span>${L('subtotal')}</span><span>${t.s.toFixed(2)}</span></div>
+        ${r.service ? `<div class="rl"><span>${L('svcPct', r.service)}</span><span>${t.svc.toFixed(2)}</span></div>` : ''}
+        ${r.vat ? `<div class="rl"><span>${L('vatPct', r.vat)}</span><span>${t.vat.toFixed(2)}</span></div>` : ''}
+        <hr>
+        <div class="rl tot"><span>${L('total')}</span><span>${t.total.toFixed(2)}</span></div>
+        <div class="rl" style="color:var(--muted)"><span>${L('items', count(o))}</span><span></span></div>
+      </div>
+      <div class="pay">
+        <div style="width:100%"><div class="pp-head">THAI QR PAYMENT · PromptPay</div>
+        <div class="qrbox">${payload ? '<div id="qr"></div>' : `<p class="hint" style="color:#333;padding:30px 6px">${L('noPP')}</p>`}</div></div>
+        <div class="amt num">${money(t.total, 2)}</div>
+        ${payload ? `<p class="hint">${L('scanHint')}<br>PromptPay: ${esc(r.promptpay)}</p>` : ''}
+        <button class="btn pri big" data-act="paid">${L('paidQR')}</button>
+        <button class="btn" data-act="paid-cash" style="width:100%;justify-content:center">${L('paidCash')}</button>
+      </div>
+    </div>`);
+  if (payload) {
+    const el = document.getElementById('qr');
+    if (window.QRCode) new QRCode(el, {text: payload, width: 400, height: 400, colorDark: '#000', colorLight: '#fff', correctLevel: QRCode.CorrectLevel.M});
+    else el.innerHTML = `<p class="hint" style="color:#333">${L('qrFail')}</p>`;
+  }
+}
+
+function settle(method) {
+  const r = R(), o = currentOrder(); if (!o) return;
+  const t = totals(r, o);
+  const ref = o.type === 'dine' ? (r.tables.find(x => x.id === o.tableId)?.label || '') : o.number;
+  const h = {id: o.id, type: o.type, ref, customer: o.customer || '', total: t.total, method, paidAt: Date.now(), items: o.items};
+  r.history.push(h);
+  r.orders = r.orders.filter(x => x.id !== o.id);
+  ui.view = o.type === 'dine' ? 'floor' : 'takeaway'; ui.ctx = null;
+  closeModal(); render(); toast(L('paidToast', histLabel(h), money(t.total, 2), method === 'cash'));
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, r = R();
+  if (act === 'scrim') { if (e.target === b) closeModal(); return; }
+  if (b.tagName === 'A') e.preventDefault();
+  const keepArm = ['del-table', 'cancel-order', 'del-dish', 'del-rest', 'reset', 'admin-reset'].includes(act);
+  const armed = ui.armed; if (!keepArm) ui.armed = null;
+  switch (act) {
+    case 'close': closeModal(); break;
+    case 'lang': S.lang = b.dataset.lang; render(); break;
+    case 'pin-key': pinPress(b.dataset.k); break;
+    case 'pin-back': pinPress('back'); break;
+    case 'not-you': signOut(); break;
+    case 'demo': AUTH.phone = b.dataset.phone; AUTH.error = ''; render(); break;
+    case 'lock': lock(); break;
+    case 'sign-out': signOut(); break;
+    case 'admin-open': AUTH.step = 'admin'; AUTH.error = ''; render(); break;
+    case 'admin-exit': AUTH = newAuth(S.lastPhone); ui.tempShown = null; render(); break;
+    case 'admin-reset': {
+      if (armed !== 'areset-' + b.dataset.id) { ui.armed = 'areset-' + b.dataset.id; render(); break; }
+      const u = S.users.find(x => x.id === b.dataset.id), pin = genTempPin();
+      issueTempPin(u, pin); ui.tempShown = {name: u.name, pin};
+      ui.armed = null; render(); toast(L('pinCleared', u.name)); break;
+    }
+    case 'pick-rest': S.currentId = b.dataset.id; ui = freshUI(ui.view === 'order' ? 'floor' : ui.view); render(); break;
+    case 'add-rest': addRestModal(); break;
+    case 'go': ui = freshUI(b.dataset.view); render(); break;
+    case 'edit-floor': ui.edit = !ui.edit; ui.sel = null; render(); break;
+    case 'add-table': {
+      const n = r.tables.reduce((m, t) => Math.max(m, parseInt(t.label) || 0), 0) + 1;
+      const t = {id: uid(), label: String(n), seats: 4, shape: 'square', x: 24, y: 24};
+      r.tables.push(t); ui.sel = t.id; render(); break;
+    }
+    case 'del-table':
+      if (armed !== 'del-table') { ui.armed = 'del-table'; render(); break; }
+      r.tables = r.tables.filter(t => t.id !== ui.sel); ui.sel = null; ui.armed = null; render(); break;
+    case 'new-take': {
+      const o = {id: uid(), type: 'take', number: 'T-' + String(r.seq++).padStart(3, '0'), customer: '', createdAt: Date.now(), items: []};
+      r.orders.push(o); ui.ctx = {type: 'take', orderId: o.id}; ui.view = 'order'; ui.cat = '__all'; render(); break;
+    }
+    case 'open-order': ui.ctx = {type: 'take', orderId: b.dataset.id}; ui.view = 'order'; ui.cat = '__all'; render(); break;
+    case 'cat': ui.cat = b.dataset.cat; render(); break;
+    case 'add-item': {
+      const m = r.menu.find(x => x.id === b.dataset.id); let o = currentOrder();
+      if (!o) { o = {id: uid(), type: 'dine', tableId: ui.ctx.tableId, createdAt: Date.now(), items: []}; r.orders.push(o); }
+      const ex = o.items.find(i => i.menuId === m.id && i.price === m.price);
+      ex ? ex.qty++ : o.items.push({menuId: m.id, name: m.name, price: m.price, qty: 1});
+      render(); break;
+    }
+    case 'qty': {
+      const o = currentOrder(), it = o.items[+b.dataset.ix]; it.qty += +b.dataset.d;
+      if (it.qty <= 0) o.items.splice(+b.dataset.ix, 1);
+      if (!o.items.length && o.type === 'dine') r.orders = r.orders.filter(x => x !== o);
+      render(); break;
+    }
+    case 'cancel-order':
+      if (armed !== 'cancel') { ui.armed = 'cancel'; render(); break; }
+      { const o = currentOrder(); r.orders = r.orders.filter(x => x !== o); const v = ui.ctx.type === 'dine' ? 'floor' : 'takeaway'; ui = freshUI(v); render(); toast(L('cancelled')); }
+      break;
+    case 'bill': billModal(); break;
+    case 'paid': settle('qr'); break;
+    case 'paid-cash': settle('cash'); break;
+    case 'day': ui.day = b.dataset.day ? (ui.day === b.dataset.day ? null : b.dataset.day) : null; ui.openBill = null; render(); break;
+    case 'open-bill': ui.openBill = ui.openBill === b.dataset.id ? null : b.dataset.id; render(); break;
+    case 'del-dish':
+      if (armed !== 'dish-' + b.dataset.id) { ui.armed = 'dish-' + b.dataset.id; render(); break; }
+      r.menu = r.menu.filter(m => m.id !== b.dataset.id); ui.armed = null; render(); break;
+    case 'del-rest':
+      if (armed !== 'del-rest') { ui.armed = 'del-rest'; render(); break; }
+      S.restaurants = S.restaurants.filter(x => x.id !== r.id); S.currentId = S.restaurants[0].id; ui = freshUI(); render(); toast(L('restDeleted')); break;
+    case 'reset':
+      if (armed !== 'reset') { ui.armed = 'reset'; render(); break; }
+      S0 = S; S = seed(); ui = freshUI(); signOut(); toast(L('restored')); break;
+  }
+});
+
+document.addEventListener('change', e => {
+  const el = e.target, r = R();
+  if (el.dataset.tfield) {
+    const t = r.tables.find(x => x.id === ui.sel); if (!t) return;
+    const k = el.dataset.tfield; t[k] = k === 'seats' ? Math.max(1, Math.min(20, +el.value || 1)) : (el.value.trim() || t[k]);
+    if (k === 'shape') { const [w, h] = SIZE[t.shape]; t.x = Math.min(t.x, 960 - w); t.y = Math.min(t.y, 600 - h); }
+    render();
+  } else if (el.dataset.mfield) {
+    const m = r.menu.find(x => x.id === el.dataset.id), k = el.dataset.mfield;
+    m[k] = k === 'price' ? Math.max(0, +el.value || 0) : (el.value.trim() || (k === 'cat' ? 'Other' : m[k]));
+    render();
+  } else if (el.dataset.sfield) {
+    const k = el.dataset.sfield; r[k] = (k === 'service' || k === 'vat') ? Math.max(0, +el.value || 0) : el.value.trim();
+    if (k === 'name' && !r.name) r.name = 'Untitled restaurant';
+    render();
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target.dataset.actInput === 'customer') { const o = currentOrder(); if (o) { o.customer = e.target.value; save(); } }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  if (e.target.id === 'addform') {
+    const name = document.getElementById('m-name').value.trim(), price = +document.getElementById('m-price').value, cat = document.getElementById('m-cat').value.trim() || 'Other';
+    if (!name) return;
+    R().menu.push({id: uid(), name, price: Math.max(0, price || 0), cat}); render();
+    document.getElementById('m-cat').value = cat; document.getElementById('m-name').focus(); toast(L('added', name));
+  } else if (e.target.id === 'phoneform') {
+    const d = digits(document.getElementById('phone').value);
+    AUTH.phone = d;
+    if (!/^0\d{9}$/.test(d)) AUTH.error = L('phoneBad');
+    else { AUTH = newAuth(''); AUTH.phone = d; AUTH.step = 'pin'; }   // any valid number goes on to the PIN, so the screen never reveals which numbers have accounts
+    render();
+  } else if (e.target.id === 'ownerform') {
+    const err = document.getElementById('ow-err');
+    const name = document.getElementById('ow-name').value.trim(), phone = digits(document.getElementById('ow-phone').value);
+    const rest = document.getElementById('ow-rest').value.trim();
+    if (!name) { err.textContent = L('nameReq'); return; }
+    if (!/^0\d{9}$/.test(phone)) { err.textContent = L('phoneBad'); return; }
+    if (userByPhone(phone)) { err.textContent = L('phoneTaken'); return; }
+    const u = {id: uid(), name, phone, roles: {}, failed: 0, lockedUntil: 0, createdAt: Date.now()}, pin = genTempPin();
+    issueTempPin(u, pin);
+    if (rest) { const nr = newRestaurant(rest); S.restaurants.push(nr); u.roles[nr.id] = 'owner'; }
+    S.users.push(u); ui.tempShown = {name, pin}; render(); toast(L('ownerCreated', name));
+  } else if (e.target.id === 'restform') {
+    const name = document.getElementById('nr-name').value.trim(); if (!name) return;
+    const nr = newRestaurant(name, document.getElementById('nr-pp').value.trim(), +document.getElementById('nr-svc').value || 0, +document.getElementById('nr-vat').value || 0);
+    S.restaurants.push(nr); ME().roles[nr.id] = 'owner'; S.currentId = nr.id; ui = freshUI('menu');
+    closeModal(); render(); toast(L('created', name));
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $layer.innerHTML) closeModal();
+  if (!AUTH.userId && ['pin', 'setpin', 'confirm'].includes(AUTH.step)) {
+    if (/^\d$/.test(e.key)) { e.preventDefault(); pinPress(e.key); }
+    else if (e.key === 'Backspace') { e.preventDefault(); pinPress('back'); }
+  }
+});
+document.addEventListener('input', e => { if (e.target.id === 'phone') AUTH.phone = digits(e.target.value); });
+// Auto-lock after 10 minutes without a tap or key press.
+let lastActive = Date.now();
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { lastActive = Date.now(); }, true));
+setInterval(() => {
+  if (AUTH.userId && Date.now() - lastActive > 10 * 60000) lock(L('autoLocked'));
+  else if (AUTH.userId && !$layer.innerHTML && (ui.view === 'floor' || ui.view === 'takeaway') && !ui.edit) render();
+}, 30000);
+
+render();
+</script>

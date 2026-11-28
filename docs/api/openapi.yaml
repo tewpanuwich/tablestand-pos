@@ -1,0 +1,1461 @@
+openapi: 3.1.0
+info:
+  title: Tablestand POS API
+  version: 1.0.0
+  description: |
+    API for the Tablestand restaurant POS (v1: owners only; roles are ready for staff later).
+
+    Conventions
+    - JSON over HTTPS. IDs are UUIDs. Timestamps are ISO 8601 in UTC.
+    - Money is always an integer number of satang (฿70.00 = 7000) in fields ending `Satang`.
+    - Rates are basis points in fields ending `Bp` (10% = 1000, 7% = 700).
+    - `businessDate` (YYYY-MM-DD) is the restaurant's trading day, using its timezone and `dayStartsAt`.
+    - Everything about one restaurant lives under `/restaurants/{restaurantId}`; the server checks the caller's
+      role in `restaurant_members` on every request. `x-roles` on each operation lists who may call it.
+    - Lists use cursor paging: `?limit=50&cursor=...`, response has `nextCursor` (null at the end).
+    - POSTs that create orders, bills or payments accept an `Idempotency-Key` header so a retried request
+      on bad wifi never creates a duplicate.
+    - Orders carry a `version`. Changes send `If-Match: <version>`; a stale version returns 409 `VERSION_CONFLICT`.
+    - Errors use one shape: `{ "error": { "code": "TABLE_OCCUPIED", "message": "...", "details": {} } }`.
+
+    Sign-in is mobile number + 6-digit PIN only — no SMS, no email. An admin creates each owner with a one-time
+    temporary PIN (valid 72 hours) and passes it on; at first sign-in the owner swaps it for their own PIN.
+    A forgotten PIN gets a new temporary PIN from an admin.
+servers:
+  - url: https://api.tablestand.app/v1
+    description: POS API (tablets)
+  - url: https://admin-api.tablestand.app/admin/v1
+    description: Admin API (Tablestand team console only)
+
+security:
+  - bearer: []
+
+tags:
+  - name: Auth
+  - name: Me
+  - name: Restaurants
+  - name: Menu
+  - name: Floor
+  - name: Orders
+  - name: Bills
+  - name: Reports
+  - name: Live updates
+  - name: Admin
+
+paths:
+  # ------------------------------------------------------------------ Auth
+  /auth/pin/set:
+    post:
+      tags: [Auth]
+      summary: First sign-in (or after an admin reset) — replace the temporary PIN with your own
+      description: |
+        Rejects repeated or sequential PINs (111111, 123456, 654321) and the temporary PIN itself
+        (`PIN_SAME_AS_TEMPORARY`). Signs the person in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setupToken, pin]
+              properties:
+                setupToken: { type: string, description: 'Short-lived (10 min) token from /auth/pin, returned when the PIN used was temporary' }
+                pin: { $ref: '#/components/schemas/Pin' }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /auth/pin:
+    post:
+      tags: [Auth]
+      summary: Sign in with mobile number + PIN (the only way to sign in)
+      description: |
+        The tablet asks for the phone number, then the PIN, and sends both in one request. There is no separate
+        "check this number" call, so the API never reveals which numbers have accounts: an unknown number gets the
+        same `PIN_WRONG` response (with a simulated attemptsLeft) and the same timing as a wrong PIN.
+        - Own PIN correct: returns a session.
+        - Temporary PIN correct: returns `next: set_pin` with a 10-minute `setupToken`. The person must choose their
+          own PIN with /auth/pin/set before they can use the POS.
+        Wrong PINs, counted per account: 5 locks it for 5 minutes, 10 for 1 hour, 15 locks it until an admin issues
+        a new temporary PIN. PINs are checked with argon2id plus a server-side pepper (secret kept outside the database).
+      security: []
+      x-rate-limit: 10 per minute per device, 30 per hour per IP, 15 failures per hour per phone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, pin, deviceId]
+              properties:
+                phone: { $ref: '#/components/schemas/Phone' }
+                pin: { $ref: '#/components/schemas/Pin' }
+                deviceId: { $ref: '#/components/schemas/DeviceId' }
+                deviceName: { type: string, example: Front counter iPad }
+      responses:
+        '200':
+          description: Signed in, or a temporary PIN that must be replaced first
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Session'
+                  - $ref: '#/components/schemas/PinSetupRequired'
+        '401':
+          description: '`PIN_WRONG` (phone or PIN wrong; details.attemptsLeft) or `TEMP_PIN_EXPIRED` (ask an admin for a new one)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '423':
+          description: Locked (`PIN_LOCKED`, details.retryAfterSeconds; null when only an admin can unlock)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Swap a refresh token for a new access + refresh token
+      description: Refresh tokens rotate on every use. Reusing an old one revokes the whole session (token theft signal).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: New tokens
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/sign-out:
+    post:
+      tags: [Auth]
+      summary: Sign out this device (revokes the session; "Lock" is client-side only)
+      responses:
+        '204': { description: Signed out }
+
+  # ------------------------------------------------------------------ Me
+  /me:
+    get:
+      tags: [Me]
+      summary: Who am I, and which restaurants can I open
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+    patch:
+      tags: [Me]
+      summary: Change name or language
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: { type: string }
+                locale: { $ref: '#/components/schemas/Locale' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+
+  /me/pin:
+    post:
+      tags: [Me]
+      summary: Change PIN (needs the current PIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPin, newPin]
+              properties:
+                currentPin: { $ref: '#/components/schemas/Pin' }
+                newPin: { $ref: '#/components/schemas/Pin' }
+      responses:
+        '204': { description: Changed. Other devices' sessions are revoked. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /me/devices:
+    get:
+      tags: [Me]
+      summary: Devices that have signed in to this account
+      responses:
+        '200':
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Device' } }
+
+  /me/devices/{deviceId}:
+    delete:
+      tags: [Me]
+      summary: Remove a device (signs it out)
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: Removed }
+
+  # ------------------------------------------------------------------ Restaurants
+  /restaurants:
+    get:
+      tags: [Restaurants]
+      summary: Restaurants I belong to
+      responses:
+        '200':
+          description: List
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Restaurant' } }
+    post:
+      tags: [Restaurants]
+      summary: Create a restaurant (caller becomes its owner; starts with 4 tables)
+      x-roles: [any signed-in owner]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RestaurantInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Restaurant' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /restaurants/{restaurantId}:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Restaurants]
+      summary: Restaurant details and settings
+      x-roles: [owner, manager, cashier, waiter]
+      responses:
+        '200':
+          description: Restaurant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Restaurant' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      tags: [Restaurants]
+      summary: Update settings (name, PromptPay, service charge, VAT, timezone, language)
+      description: Rate changes only affect bills created afterwards; existing bills keep their frozen rates.
+      x-roles: [owner]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RestaurantInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Restaurant' }
+    delete:
+      tags: [Restaurants]
+      summary: Archive a restaurant (history is kept)
+      x-roles: [owner]
+      responses:
+        '204': { description: Archived }
+        '409': { description: '`HAS_OPEN_ORDERS` — settle or cancel open orders first' }
+
+  # ------------------------------------------------------------------ Menu
+  /restaurants/{restaurantId}/menu:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Menu]
+      summary: Full menu in one call (categories with their dishes), for the order screen
+      x-roles: [owner, manager, cashier, waiter]
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Menu
+          headers:
+            ETag: { schema: { type: string }, description: Send as If-None-Match to get 304 when nothing changed }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categories: { type: array, items: { $ref: '#/components/schemas/MenuCategory' } }
+                  uncategorized: { type: array, items: { $ref: '#/components/schemas/MenuItem' } }
+
+  /restaurants/{restaurantId}/menu/categories:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    post:
+      tags: [Menu]
+      summary: Add a category
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MenuCategoryInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MenuCategory' }
+
+  /restaurants/{restaurantId}/menu/categories/{categoryId}:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { name: categoryId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Menu]
+      summary: Rename or reorder a category
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MenuCategoryInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MenuCategory' }
+    delete:
+      tags: [Menu]
+      summary: Delete a category (its dishes become uncategorized)
+      x-roles: [owner, manager]
+      responses:
+        '204': { description: Deleted }
+
+  /restaurants/{restaurantId}/menu/items:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    post:
+      tags: [Menu]
+      summary: Add a dish
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MenuItemInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MenuItem' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /restaurants/{restaurantId}/menu/items/{itemId}:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Menu]
+      summary: Edit a dish (name, price, category, sold out, order)
+      description: Price changes don't touch open orders; their items keep the price they were added at.
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MenuItemInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MenuItem' }
+    delete:
+      tags: [Menu]
+      summary: Archive a dish (hidden from the menu, still in history and reports)
+      x-roles: [owner, manager]
+      responses:
+        '204': { description: Archived }
+
+  # ------------------------------------------------------------------ Floor
+  /restaurants/{restaurantId}/floor:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Floor]
+      summary: Floor plan with live table status (free / seated, running total, minutes open)
+      x-roles: [owner, manager, cashier, waiter]
+      responses:
+        '200':
+          description: Floor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Floor' }
+
+  /restaurants/{restaurantId}/floor/layout:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    put:
+      tags: [Floor]
+      summary: Save positions after "Edit layout" (all moved tables in one request)
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tables]
+              properties:
+                tables:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, posX, posY]
+                    properties:
+                      id: { type: string, format: uuid }
+                      posX: { type: integer }
+                      posY: { type: integer }
+                      rotation: { type: integer, enum: [0, 90, 180, 270] }
+      responses:
+        '200':
+          description: Saved floor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Floor' }
+
+  /restaurants/{restaurantId}/floor/areas:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    post:
+      tags: [Floor]
+      summary: Add an area (Main room, Upstairs, Window bar)
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FloorAreaInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FloorArea' }
+
+  /restaurants/{restaurantId}/floor/areas/{areaId}:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { name: areaId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Floor]
+      summary: Rename or reorder an area
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FloorAreaInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FloorArea' }
+    delete:
+      tags: [Floor]
+      summary: Delete an area (its tables move to no area)
+      x-roles: [owner, manager]
+      responses:
+        '204': { description: Deleted }
+
+  /restaurants/{restaurantId}/floor/tables:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    post:
+      tags: [Floor]
+      summary: Add a table
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DiningTableInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiningTable' }
+        '409': { description: '`TABLE_LABEL_TAKEN`' }
+
+  /restaurants/{restaurantId}/floor/tables/{tableId}:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/TableId' }
+    patch:
+      tags: [Floor]
+      summary: Rename, change seats / shape / area
+      x-roles: [owner, manager]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DiningTableInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiningTable' }
+    delete:
+      tags: [Floor]
+      summary: Remove a table (archived)
+      x-roles: [owner, manager]
+      responses:
+        '204': { description: Removed }
+        '409': { description: '`TABLE_OCCUPIED` — the table has an open order' }
+
+  # ------------------------------------------------------------------ Orders
+  /restaurants/{restaurantId}/orders:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Orders]
+      summary: List orders (by default only active ones, open or billed)
+      x-roles: [owner, manager, cashier, waiter]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: array, items: { $ref: '#/components/schemas/OrderStatus' }, default: [open, billed] }
+          style: form
+          explode: false
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/OrderType' }
+        - name: tableId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: businessDate
+          in: query
+          schema: { type: string, format: date }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Orders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Order' } }
+                  nextCursor: { type: [string, 'null'] }
+    post:
+      tags: [Orders]
+      summary: Open an order — dine-in at a table, or takeaway (gets a pickup number like T-012)
+      description: Items can be sent in the same request so the first tap on a dish creates the order.
+      x-roles: [owner, manager, cashier, waiter]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type: { $ref: '#/components/schemas/OrderType' }
+                tableId: { type: string, format: uuid, description: Required for dine_in, must be absent for takeaway }
+                customerName: { type: string, example: Khun Nok }
+                guestCount: { type: integer, minimum: 1 }
+                note: { type: string }
+                items: { type: array, items: { $ref: '#/components/schemas/OrderItemInput' } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '409': { description: '`TABLE_OCCUPIED` — the table already has an active order (its id is in details.orderId)' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /restaurants/{restaurantId}/orders/{orderId}:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/OrderId' }
+    get:
+      tags: [Orders]
+      summary: One order with items and running totals
+      x-roles: [owner, manager, cashier, waiter]
+      responses:
+        '200':
+          description: Order
+          headers:
+            ETag: { schema: { type: string }, description: The order version }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Orders]
+      summary: Change customer name, guest count, note, or move to another table
+      x-roles: [owner, manager, cashier, waiter]
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customerName: { type: string }
+                guestCount: { type: integer, minimum: 1 }
+                note: { type: string }
+                tableId: { type: string, format: uuid, description: Move a dine-in order to a free table }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /restaurants/{restaurantId}/orders/{orderId}/items:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/OrderId' }
+    post:
+      tags: [Orders]
+      summary: Add dishes. Adding a dish already on the order (same price, no note) increases its quantity.
+      description: The server copies the current name and price from the menu; clients never send prices.
+      x-roles: [owner, manager, cashier, waiter]
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items: { type: array, minItems: 1, items: { $ref: '#/components/schemas/OrderItemInput' } }
+      responses:
+        '200':
+          description: Updated order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { description: '`ITEM_UNAVAILABLE` — dish archived or sold out (details.menuItemIds)' }
+
+  /restaurants/{restaurantId}/orders/{orderId}/items/{orderItemId}:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/OrderId' }
+      - { name: orderItemId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Orders]
+      summary: Change quantity or note (qty 0 removes the line while the order is open)
+      x-roles: [owner, manager, cashier, waiter]
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                qty: { type: integer, minimum: 0 }
+                note: { type: string }
+      responses:
+        '200':
+          description: Updated order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /restaurants/{restaurantId}/orders/{orderId}/items/{orderItemId}/void:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/OrderId' }
+      - { name: orderItemId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Orders]
+      summary: Void a dish with a reason (kept for audit, excluded from totals and reports)
+      x-roles: [owner, manager]
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, example: Sent wrong dish }
+      responses:
+        '200':
+          description: Updated order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+
+  /restaurants/{restaurantId}/orders/{orderId}/cancel:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/OrderId' }
+    post:
+      tags: [Orders]
+      summary: Cancel an open order (frees the table). Not allowed once paid.
+      x-roles: [owner, manager]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Cancelled order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '409': { description: '`ORDER_NOT_EDITABLE`' }
+
+  # ------------------------------------------------------------------ Bills & payments
+  /restaurants/{restaurantId}/orders/{orderId}/bill:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/OrderId' }
+    post:
+      tags: [Bills]
+      summary: Summarize bill — freeze totals and rates, build the PromptPay QR payload
+      description: |
+        Moves the order to `billed`; its items can't change until the bill is paid or voided.
+        Calling it again while an open bill exists returns that same bill.
+      x-roles: [owner, manager, cashier, waiter]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                discountSatang: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '201':
+          description: Bill
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bill' }
+        '409': { description: '`ORDER_EMPTY` or `ORDER_NOT_EDITABLE`' }
+
+  /restaurants/{restaurantId}/bills:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Bills]
+      summary: Bill history (newest first)
+      x-roles: [owner, manager]
+      parameters:
+        - { name: businessDate, in: query, schema: { type: string, format: date }, description: One trading day }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: status, in: query, schema: { type: string, enum: [open, paid, void], default: paid } }
+        - { name: method, in: query, schema: { $ref: '#/components/schemas/PaymentMethod' } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Bills
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Bill' } }
+                  nextCursor: { type: [string, 'null'] }
+
+  /restaurants/{restaurantId}/bills/{billId}:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/BillId' }
+    get:
+      tags: [Bills]
+      summary: One bill with its lines and payments (also used to reprint a receipt)
+      x-roles: [owner, manager, cashier, waiter]
+      responses:
+        '200':
+          description: Bill
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bill' }
+
+  /restaurants/{restaurantId}/bills/{billId}/void:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/BillId' }
+    post:
+      tags: [Bills]
+      summary: Void an unpaid bill so the order can be edited again ("Back to order")
+      x-roles: [owner, manager, cashier, waiter]
+      responses:
+        '200':
+          description: Voided bill; the order is `open` again
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bill' }
+        '409': { description: '`BILL_ALREADY_PAID`' }
+
+  /restaurants/{restaurantId}/bills/{billId}/payments:
+    parameters:
+      - { $ref: '#/components/parameters/RestaurantId' }
+      - { $ref: '#/components/parameters/BillId' }
+    post:
+      tags: [Bills]
+      summary: Record a payment ("Mark as paid" = QR, "Paid in cash" = cash). Supports split payments.
+      description: |
+        When payments reach the total, the bill and order become `paid` and the table is free.
+        Cash may exceed the remaining amount (change is returned); other methods may not.
+      x-roles: [owner, manager, cashier]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, amountSatang]
+              properties:
+                method: { $ref: '#/components/schemas/PaymentMethod' }
+                amountSatang: { type: integer, minimum: 1, description: Amount applied to the bill }
+                cashReceivedSatang: { type: integer, description: Cash only — what the customer handed over }
+                reference: { type: string, description: Bank slip reference for QR payments }
+      responses:
+        '201':
+          description: Payment recorded; returns the updated bill
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payment: { $ref: '#/components/schemas/Payment' }
+                  bill: { $ref: '#/components/schemas/Bill' }
+        '409': { description: '`BILL_ALREADY_PAID`, `BILL_VOID`, or `AMOUNT_EXCEEDS_REMAINING`' }
+
+  # ------------------------------------------------------------------ Reports
+  /restaurants/{restaurantId}/reports/summary:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Reports]
+      summary: Totals for a period (default last 30 trading days) — the tiles on the Reports tab
+      x-roles: [owner, manager]
+      parameters: [{ $ref: '#/components/parameters/From' }, { $ref: '#/components/parameters/To' }]
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportSummary' }
+
+  /restaurants/{restaurantId}/reports/daily:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Reports]
+      summary: Total paid each day, split by payment method (days with no sales are included as zero)
+      x-roles: [owner, manager]
+      parameters: [{ $ref: '#/components/parameters/From' }, { $ref: '#/components/parameters/To' }]
+      responses:
+        '200':
+          description: One row per day
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DailyRow' } }
+
+  /restaurants/{restaurantId}/reports/dishes:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Reports]
+      summary: Dishes ordered in a period, ranked by quantity (paid orders, voided lines excluded)
+      x-roles: [owner, manager]
+      parameters:
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        '200':
+          description: Dish rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/DishRow' } }
+
+  # ------------------------------------------------------------------ Live updates
+  /restaurants/{restaurantId}/events:
+    parameters: [{ $ref: '#/components/parameters/RestaurantId' }]
+    get:
+      tags: [Live updates]
+      summary: Server-sent events so every tablet sees orders and tables change straight away
+      description: |
+        `text/event-stream`. Event names: `order.created`, `order.updated`, `order.paid`, `order.cancelled`,
+        `table.updated`, `menu.updated`, `floor.updated`, `restaurant.updated`.
+        Each event's data is `{ "id": "<entity id>", "version": n }`; clients refetch what changed.
+        Reconnect with `Last-Event-ID` to receive missed events (kept 10 minutes).
+      x-roles: [owner, manager, cashier, waiter]
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  # ------------------------------------------------------------------ Admin (separate server)
+  /admin/auth/sign-in:
+    servers: [{ url: https://admin-api.tablestand.app/admin/v1 }]
+    post:
+      tags: [Admin]
+      summary: Admin sign-in (email + password + 2FA code)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, totp]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+                totp: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Admin session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /admin/owners:
+    servers: [{ url: https://admin-api.tablestand.app/admin/v1 }]
+    get:
+      tags: [Admin]
+      summary: Search owners by name, phone or restaurant
+      security: [{ adminBearer: [] }]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: pinStatus, in: query, schema: { type: string, enum: [temporary, temporary_expired, own, locked] } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Owners
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/AdminOwner' } }
+                  nextCursor: { type: [string, 'null'] }
+    post:
+      tags: [Admin]
+      summary: Create an owner account with a one-time temporary PIN
+      description: |
+        Returns a random 6-digit temporary PIN, valid for 72 hours. It is shown only in this response — the server
+        keeps just its hash. The admin passes it to the owner (phone call, LINE, in person); the owner uses it once
+        at first sign-in and then chooses their own PIN.
+      security: [{ adminBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName, phone]
+              properties:
+                displayName: { type: string, example: Malee }
+                phone: { $ref: '#/components/schemas/Phone' }
+                restaurantName: { type: string, description: Optional first restaurant, created with the owner }
+                locale: { $ref: '#/components/schemas/Locale' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  owner: { $ref: '#/components/schemas/AdminOwner' }
+                  temporaryPin: { type: string, pattern: '^[0-9]{6}$', example: '731590' }
+                  temporaryPinExpiresAt: { type: string, format: date-time }
+        '409': { description: '`PHONE_TAKEN`' }
+
+  /admin/owners/{userId}:
+    servers: [{ url: https://admin-api.tablestand.app/admin/v1 }]
+    parameters: [{ $ref: '#/components/parameters/UserId' }]
+    get:
+      tags: [Admin]
+      summary: Owner detail (restaurants, devices, PIN status)
+      security: [{ adminBearer: [] }]
+      responses:
+        '200':
+          description: Owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOwner' }
+    patch:
+      tags: [Admin]
+      summary: Edit name, change phone number, or turn the account off
+      description: Changing the phone or turning the account off revokes all sessions and devices.
+      security: [{ adminBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: { type: string }
+                phone: { $ref: '#/components/schemas/Phone' }
+                isActive: { type: boolean }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOwner' }
+
+  /admin/owners/{userId}/reset-pin:
+    servers: [{ url: https://admin-api.tablestand.app/admin/v1 }]
+    parameters: [{ $ref: '#/components/parameters/UserId' }]
+    post:
+      tags: [Admin]
+      summary: Forgotten PIN or lockout — issue a new temporary PIN
+      description: |
+        Replaces the current PIN with a new temporary one (72 hours), clears lockouts and revokes all sessions.
+        The temporary PIN is shown only in this response.
+      security: [{ adminBearer: [] }]
+      responses:
+        '200':
+          description: New temporary PIN
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  temporaryPin: { type: string, pattern: '^[0-9]{6}$' }
+                  temporaryPinExpiresAt: { type: string, format: date-time }
+
+  /admin/owners/{userId}/sign-out-everywhere:
+    servers: [{ url: https://admin-api.tablestand.app/admin/v1 }]
+    parameters: [{ $ref: '#/components/parameters/UserId' }]
+    post:
+      tags: [Admin]
+      summary: Revoke all sessions and devices (lost tablet)
+      security: [{ adminBearer: [] }]
+      responses:
+        '204': { description: Revoked }
+
+  /admin/owners/{userId}/auth-events:
+    servers: [{ url: https://admin-api.tablestand.app/admin/v1 }]
+    parameters: [{ $ref: '#/components/parameters/UserId' }]
+    get:
+      tags: [Admin]
+      summary: Sign-in history (for support calls)
+      security: [{ adminBearer: [] }]
+      parameters: [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Cursor' }]
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        event: { type: string, example: pin_wrong }
+                        deviceId: { type: [string, 'null'] }
+                        adminId: { type: [string, 'null'], format: uuid }
+                        createdAt: { type: string, format: date-time }
+                  nextCursor: { type: [string, 'null'] }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token (15 min) from /auth/pin, /auth/pin/set or /auth/refresh.
+    adminBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Admin access token from /admin/auth/sign-in. Not accepted by the POS API, and vice versa.
+
+  parameters:
+    RestaurantId: { name: restaurantId, in: path, required: true, schema: { type: string, format: uuid } }
+    TableId: { name: tableId, in: path, required: true, schema: { type: string, format: uuid } }
+    OrderId: { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
+    BillId: { name: billId, in: path, required: true, schema: { type: string, format: uuid } }
+    UserId: { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+    Limit: { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    From: { name: from, in: query, description: 'First business date (default: today - 29)', schema: { type: string, format: date } }
+    To: { name: to, in: query, description: 'Last business date (default: today)', schema: { type: string, format: date } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Random UUID per user action. Repeating it returns the original response (kept 24 h).
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      description: The order `version` the client last saw. Stale version -> 409 VERSION_CONFLICT.
+      schema: { type: string }
+
+  responses:
+    Unauthenticated:
+      description: '`UNAUTHENTICATED` — missing, expired or revoked token'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: '`FORBIDDEN` — not a member of this restaurant, or role not allowed'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: '`NOT_FOUND`'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: '`VERSION_CONFLICT` (refetch and retry) or `ORDER_NOT_EDITABLE` (order is billed, paid or cancelled)'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Validation:
+      description: '`VALIDATION_FAILED` (details.fields) or `PIN_TOO_WEAK`'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    RateLimited:
+      description: '`RATE_LIMITED` — wait `Retry-After` seconds'
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_FAILED, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, RATE_LIMITED,
+                     PIN_WRONG, PIN_LOCKED, PIN_TOO_WEAK, PIN_SAME_AS_TEMPORARY, TEMP_PIN_EXPIRED,
+                     PHONE_TAKEN, TABLE_OCCUPIED, TABLE_LABEL_TAKEN, HAS_OPEN_ORDERS, ITEM_UNAVAILABLE,
+                     ORDER_EMPTY, ORDER_NOT_EDITABLE, VERSION_CONFLICT, BILL_ALREADY_PAID, BILL_VOID,
+                     AMOUNT_EXCEEDS_REMAINING]
+            message: { type: string, description: Human-readable, in the caller's language }
+            details: { type: object, additionalProperties: true }
+
+    Phone: { type: string, pattern: '^0[0-9]{9}$', example: '0812345678', description: Thai mobile; stored as +66... }
+    DeviceId: { type: string, minLength: 16, description: Random id the app creates once and keeps in secure storage }
+    Pin: { type: string, pattern: '^[0-9]{6}$' }
+    Locale: { type: string, enum: [en, th] }
+    Role: { type: string, enum: [owner, manager, cashier, waiter] }
+    OrderType: { type: string, enum: [dine_in, takeaway] }
+    OrderStatus: { type: string, enum: [open, billed, paid, cancelled] }
+    PaymentMethod: { type: string, enum: [promptpay_qr, cash, card, other] }
+
+    PinSetupRequired:
+      type: object
+      required: [next, setupToken]
+      properties:
+        next: { type: string, const: set_pin }
+        setupToken: { type: string, description: Valid 10 minutes; only accepted by /auth/pin/set }
+        displayName: { type: string, example: Malee }
+
+    Session:
+      type: object
+      required: [accessToken, refreshToken, expiresIn]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresIn: { type: integer, example: 900 }
+        me: { $ref: '#/components/schemas/Me' }
+
+    Me:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        phone: { type: string, example: '+66812345678' }
+        locale: { $ref: '#/components/schemas/Locale' }
+        restaurants:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              role: { $ref: '#/components/schemas/Role' }
+
+    Device:
+      type: object
+      properties:
+        deviceId: { type: string }
+        deviceName: { type: [string, 'null'] }
+        firstSeenAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, 'null'], format: date-time }
+        current: { type: boolean }
+
+    RestaurantInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        promptpayId: { type: [string, 'null'], description: 10-digit mobile, 13-digit tax ID or 15-digit e-wallet }
+        serviceRateBp: { type: integer, minimum: 0, maximum: 3000 }
+        vatRateBp: { type: integer, minimum: 0, maximum: 2000 }
+        vatIncluded: { type: boolean }
+        timezone: { type: string, example: Asia/Bangkok }
+        dayStartsAt: { type: string, example: '05:00' }
+        defaultLocale: { $ref: '#/components/schemas/Locale' }
+    Restaurant:
+      allOf:
+        - $ref: '#/components/schemas/RestaurantInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            promptpayType: { type: [string, 'null'], enum: [mobile, tax_id, ewallet, null] }
+            myRole: { $ref: '#/components/schemas/Role' }
+            createdAt: { type: string, format: date-time }
+
+    MenuCategoryInput:
+      type: object
+      properties:
+        name: { type: string }
+        nameTh: { type: [string, 'null'] }
+        sortOrder: { type: integer }
+    MenuCategory:
+      allOf:
+        - $ref: '#/components/schemas/MenuCategoryInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            items: { type: array, items: { $ref: '#/components/schemas/MenuItem' } }
+    MenuItemInput:
+      type: object
+      properties:
+        name: { type: string }
+        nameTh: { type: [string, 'null'] }
+        priceSatang: { type: integer, minimum: 0, example: 7000 }
+        categoryId: { type: [string, 'null'], format: uuid }
+        isAvailable: { type: boolean, description: false = sold out today }
+        sortOrder: { type: integer }
+    MenuItem:
+      allOf:
+        - $ref: '#/components/schemas/MenuItemInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            archivedAt: { type: [string, 'null'], format: date-time }
+
+    FloorAreaInput:
+      type: object
+      properties:
+        name: { type: string }
+        sortOrder: { type: integer }
+    FloorArea:
+      allOf:
+        - $ref: '#/components/schemas/FloorAreaInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+    DiningTableInput:
+      type: object
+      properties:
+        label: { type: string, example: B1 }
+        seats: { type: integer, minimum: 1, maximum: 50 }
+        shape: { type: string, enum: [square, round, long] }
+        areaId: { type: [string, 'null'], format: uuid }
+        posX: { type: integer }
+        posY: { type: integer }
+        rotation: { type: integer, enum: [0, 90, 180, 270] }
+    DiningTable:
+      allOf:
+        - $ref: '#/components/schemas/DiningTableInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string, enum: [free, seated, billed] }
+            activeOrder:
+              type: [object, 'null']
+              properties:
+                id: { type: string, format: uuid }
+                subtotalSatang: { type: integer }
+                itemCount: { type: integer }
+                openedAt: { type: string, format: date-time }
+    Floor:
+      type: object
+      properties:
+        canvas: { type: object, properties: { width: { type: integer, example: 960 }, height: { type: integer, example: 600 } } }
+        areas: { type: array, items: { $ref: '#/components/schemas/FloorArea' } }
+        tables: { type: array, items: { $ref: '#/components/schemas/DiningTable' } }
+
+    OrderItemInput:
+      type: object
+      required: [menuItemId, qty]
+      properties:
+        menuItemId: { type: string, format: uuid }
+        qty: { type: integer, minimum: 1 }
+        note: { type: string, example: no chilli }
+    OrderItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        menuItemId: { type: [string, 'null'], format: uuid }
+        name: { type: string, description: Name at the time it was ordered }
+        priceSatang: { type: integer, description: Unit price at the time it was ordered }
+        qty: { type: integer }
+        lineTotalSatang: { type: integer }
+        note: { type: [string, 'null'] }
+        status: { type: string, enum: [active, void] }
+        voidReason: { type: [string, 'null'] }
+        addedAt: { type: string, format: date-time }
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer }
+        type: { $ref: '#/components/schemas/OrderType' }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        orderNo: { type: string, example: T-012 }
+        businessDate: { type: string, format: date }
+        table: { type: [object, 'null'], properties: { id: { type: string, format: uuid }, label: { type: string } } }
+        customerName: { type: [string, 'null'] }
+        guestCount: { type: [integer, 'null'] }
+        note: { type: [string, 'null'] }
+        items: { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
+        itemCount: { type: integer }
+        subtotalSatang: { type: integer, description: Active lines only; service and VAT are added on the bill }
+        openBillId: { type: [string, 'null'], format: uuid }
+        openedAt: { type: string, format: date-time }
+        closedAt: { type: [string, 'null'], format: date-time }
+
+    Bill:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        billNo: { type: string, example: 20261128-0042 }
+        orderId: { type: string, format: uuid }
+        orderLabel: { type: string, example: Table 5, description: '"Table 5" or "Takeaway T-012" in the caller''s language' }
+        businessDate: { type: string, format: date }
+        status: { type: string, enum: [open, paid, void] }
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              qty: { type: integer }
+              priceSatang: { type: integer }
+              lineTotalSatang: { type: integer }
+        subtotalSatang: { type: integer }
+        serviceRateBp: { type: integer }
+        serviceSatang: { type: integer }
+        vatRateBp: { type: integer }
+        vatIncluded: { type: boolean }
+        vatSatang: { type: integer }
+        discountSatang: { type: integer }
+        totalSatang: { type: integer }
+        paidSatang: { type: integer }
+        remainingSatang: { type: integer }
+        qrPayload: { type: [string, 'null'], description: PromptPay EMVCo string for the remaining amount; null if no PromptPay ID }
+        payments: { type: array, items: { $ref: '#/components/schemas/Payment' } }
+        issuedAt: { type: string, format: date-time }
+        paidAt: { type: [string, 'null'], format: date-time }
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        amountSatang: { type: integer }
+        cashReceivedSatang: { type: [integer, 'null'] }
+        changeSatang: { type: [integer, 'null'] }
+        reference: { type: [string, 'null'] }
+        receivedAt: { type: string, format: date-time }
+
+    ReportSummary:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        salesSatang: { type: integer }
+        bills: { type: integer }
+        averageBillSatang: { type: integer }
+        averageItemsPerBill: { type: number }
+        byMethod:
+          type: object
+          additionalProperties: { type: integer }
+          example: { promptpay_qr: 3120000, cash: 1290000 }
+        today: { type: object, properties: { salesSatang: { type: integer }, bills: { type: integer } } }
+    DailyRow:
+      type: object
+      properties:
+        businessDate: { type: string, format: date }
+        bills: { type: integer }
+        qrSatang: { type: integer }
+        cashSatang: { type: integer }
+        otherSatang: { type: integer }
+        totalSatang: { type: integer }
+    DishRow:
+      type: object
+      properties:
+        menuItemId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        qty: { type: integer }
+        salesSatang: { type: integer }
+
+    AdminOwner:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        phone: { type: string }
+        isActive: { type: boolean }
+        pinStatus: { type: string, enum: [temporary, temporary_expired, own, locked] }
+        temporaryPinExpiresAt: { type: [string, 'null'], format: date-time }
+        pinSetAt: { type: [string, 'null'], format: date-time }
+        restaurants: { type: array, items: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } } }
+        devices: { type: integer }
+        lastSignInAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }

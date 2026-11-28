@@ -1,0 +1,58 @@
+# One server runs everything: Postgres, the app, and Caddy for HTTPS.
+#   1. cp .env.example .env   and fill in every value
+#   2. docker compose up -d --build
+#   3. docker compose run --rm admin create-owner "Malee" 0899999999 "Krua Malee"
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tablestand
+      POSTGRES_USER: tablestand
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tablestand -d tablestand"]
+      interval: 10s
+      retries: 6
+
+  app:
+    build: { context: ., target: runner }
+    restart: unless-stopped
+    environment: &appenv
+      DATABASE_URL: postgres://tablestand:${POSTGRES_PASSWORD}@db:5432/tablestand
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      PIN_PEPPER: ${PIN_PEPPER:?Set PIN_PEPPER in .env}
+      NODE_ENV: production
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      retries: 3
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env (e.g. myshop.duckdns.org)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+
+  # Not started by "up": run on demand, e.g. docker compose run --rm admin list
+  admin:
+    build: { context: ., target: tools }
+    profiles: ["tools"]
+    environment: *appenv
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

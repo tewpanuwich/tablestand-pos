@@ -57,15 +57,24 @@ function adopt(s: Session) {
   return s;
 }
 
-export async function refresh(): Promise<Session | null> {
-  const token = store.get(K.refresh);
-  if (!token) return null;
-  try {
-    return adopt(await raw<Session>("/auth/refresh", { method: "POST", body: JSON.stringify({ refreshToken: token }) }, false));
-  } catch (e) {
-    if (e instanceof ApiFailure && e.status === 401) store.del(K.refresh);
-    return null;
-  }
+/**
+ * One refresh at a time. Refresh tokens rotate and the server treats a reused one as stolen (it ends the session),
+ * so two parallel refreshes with the same token — two 401s at once, or React running start-up twice in development —
+ * would sign the tablet out. Everyone waiting shares the same attempt instead.
+ */
+let refreshing: Promise<Session | null> | null = null;
+export function refresh(): Promise<Session | null> {
+  refreshing ??= (async () => {
+    const token = store.get(K.refresh);
+    if (!token) return null;
+    try {
+      return adopt(await raw<Session>("/auth/refresh", { method: "POST", body: JSON.stringify({ refreshToken: token }) }, false));
+    } catch (e) {
+      if (e instanceof ApiFailure && e.status === 401) store.del(K.refresh);
+      return null;
+    }
+  })().finally(() => { refreshing = null; });
+  return refreshing;
 }
 
 /** Authenticated request; refreshes the access token once if it expired. */

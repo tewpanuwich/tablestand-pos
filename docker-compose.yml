@@ -4,7 +4,7 @@
 #   3. docker compose run --rm admin create-owner "Malee" 0899999999 "Krua Malee"
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: tablestand

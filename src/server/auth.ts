@@ -99,7 +99,7 @@ export async function setOwnPin(db: DB, input: { setupToken: string; pin: string
   return createSession(db, u.id, t.dev!, t.dn);
 }
 
-async function createSession(db: DB, userId: string, deviceId: string, deviceName?: string | null) {
+export async function createSession(db: DB, userId: string, deviceId: string, deviceName?: string | null) {
   const sessionId = crypto.randomUUID();
   const refreshToken = newRefreshToken(sessionId);
   await db.insert(userSessions).values({

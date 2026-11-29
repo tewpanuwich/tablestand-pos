@@ -3,6 +3,14 @@ import { useEffect, useState } from "react";
 import { api, ApiFailure, type Me } from "@/lib/api";
 import type { Lang, T } from "@/lib/i18n";
 import { LangSwitch } from "./lang-switch";
+import { FloorView } from "./floor-view";
+import { MenuView } from "./menu-view";
+import { OrderView, type OrderTarget } from "./order-view";
+import { TakeawayView } from "./takeaway-view";
+import { SettingsView } from "./settings-view";
+import { ReportsView } from "./reports-view";
+
+type View = "floor" | "takeaway" | "menu" | "reports" | "settings";
 
 type Restaurant = {
   id: string; name: string; promptpayId: string | null; serviceRateBp: number; vatRateBp: number; myRole: string;
@@ -15,6 +23,8 @@ export function Home(props: {
   const [list, setList] = useState<Restaurant[] | null>(null);
   const [current, setCurrent] = useState<string | null>(me.restaurants[0]?.id ?? null);
   const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<View>("floor");
+  const [order, setOrder] = useState<OrderTarget | null>(null); // the order screen, opened from a table or the takeaway list
 
   useEffect(() => {
     let live = true;
@@ -52,12 +62,21 @@ export function Home(props: {
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div className="label">{t.restaurants}</div>
           {me.restaurants.map((x) => (
-            <button key={x.id} className={`rest ${x.id === current ? "on" : ""}`} onClick={() => { setCurrent(x.id); setAdding(false); }}>
+            <button key={x.id} className={`rest ${x.id === current ? "on" : ""}`} onClick={() => { setCurrent(x.id); setAdding(false); setOrder(null); }}>
               <span className="av">{x.name.trim()[0]?.toUpperCase()}</span><span>{x.name}</span>
             </button>
           ))}
           <button className="rest" onClick={() => setAdding(true)}><span className="av">+</span><span>{t.addRest}</span></button>
         </div>
+        {current && !adding && (
+          <nav className="nav" aria-label={t.service}>
+            <div className="label">{t.service}</div>
+            {([["floor", t.navFloor], ["takeaway", t.navTake], ["menu", t.navMenu], ["reports", t.navReports], ["settings", t.navSettings]] as const)
+              .filter(([v]) => v !== "reports" || canManage(me.restaurants.find((x) => x.id === current)?.role ?? "")).map(([v, label]) => (
+              <button key={v} className={view === v ? "on" : ""} aria-current={view === v ? "page" : undefined} onClick={() => { setView(v); setOrder(null); }}>{label}</button>
+            ))}
+          </nav>
+        )}
         <div className="rail-foot">
           <LangSwitch lang={props.lang} setLang={props.setLang} />
           <span className="note">{me.displayName} · {t.owner}</span>
@@ -74,20 +93,26 @@ export function Home(props: {
             <RestaurantForm t={t} onCreated={created} />
           </div>
         ) : r ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 720 }}>
-            <div>
-              <h1 style={{ fontSize: 28 }}>{r.name}</h1>
-              <p className="hint" style={{ fontSize: 14 }}>
-                {t.vatLine(r.vatRateBp / 100, r.serviceRateBp / 100)} · {r.promptpayId ? `PromptPay ${r.promptpayId}` : t.noPP}
-              </p>
-            </div>
-            <div className="panel"><p style={{ margin: 0 }}>{t.starterNote}</p></div>
-          </div>
+          order
+            ? <OrderView key={`o-${r.id}-${order.orderId ?? (order.type === "dine_in" ? order.tableId : "new")}`} t={t} lang={props.lang} rid={r.id}
+                target={order} canManage={canManage(r.myRole)} canTakePayment={r.myRole !== "waiter"} onClose={() => setOrder(null)} />
+            : view === "reports" && canManage(r.myRole)
+              ? <ReportsView key={`r-${r.id}`} t={t} lang={props.lang} rid={r.id} />
+            : view === "settings"
+              ? <SettingsView key={`s-${r.id}`} t={t} rid={r.id} onSaved={async () => props.setMe(await api<Me>("/me"))} />
+            : view === "menu"
+              ? <MenuView key={`m-${r.id}`} t={t} lang={props.lang} rid={r.id} canManage={canManage(r.myRole)} />
+              : view === "takeaway"
+                ? <TakeawayView key={`t-${r.id}`} t={t} rid={r.id} onOpen={(orderId) => setOrder({ type: "takeaway", orderId })} />
+                : <FloorView key={`f-${r.id}`} t={t} rid={r.id} canManage={canManage(r.myRole)}
+                    onOpenTable={(tb) => setOrder({ type: "dine_in", tableId: tb.id, tableLabel: tb.label, orderId: tb.orderId })} />
         ) : null}
       </main>
     </div>
   );
 }
+
+const canManage = (role: string) => role === "owner" || role === "manager";
 
 function RestaurantForm({ t, onCreated }: { t: T; onCreated: (r: Restaurant) => void }) {
   const [error, setError] = useState("");

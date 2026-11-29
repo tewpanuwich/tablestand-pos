@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { resetRateLimits } from "@/server/http";
+import { resetRateLimits } from "@/server/rate-limit";
 import { createAdmin } from "@/server/admin";
 import { createSession } from "@/server/auth";
 import { createOwner } from "@/server/accounts";
@@ -40,7 +40,7 @@ beforeAll(async () => {
   email = r.admin.email; password = r.password; secret = r.totpSecret;
 });
 afterAll(() => { vi.useRealTimers(); });
-beforeEach(() => resetRateLimits());
+beforeEach(async () => resetRateLimits(await getDb()));
 
 describe("admin accounts", () => {
   it("stores a strong password hash and an encrypted 2FA secret, never the plain values", async () => {

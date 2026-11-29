@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { resetRateLimits } from "@/server/http";
+import { resetRateLimits } from "@/server/rate-limit";
 import { createOwner, issueTempPin } from "@/server/accounts";
 import { users, authEvents } from "@/server/schema";
 import { POST as pinRoute } from "@/app/api/v1/auth/pin/route";
@@ -28,7 +28,7 @@ beforeAll(async () => {
   const r = await createOwner(db, { displayName: "Malee", phone: "089-999-9999", restaurantName: "Krua Malee" });
   ownerPin = r.tempPin;
 });
-beforeEach(() => resetRateLimits());
+beforeEach(async () => resetRateLimits(await getDb()));
 
 describe("first sign-in with the admin's temporary PIN", () => {
   it("asks the owner to choose their own PIN, then signs them in", async () => {

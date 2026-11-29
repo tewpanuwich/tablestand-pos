@@ -76,6 +76,16 @@ npm run lint
 npm run build
 ```
 
+## Deploy on Vercel + Neon
+No server to look after: Vercel runs the app (pinned to Singapore in `vercel.json`), Neon holds the data, and every `git push` deploys.
+Step by step (Thai): **[docs/deploy-vercel.md](docs/deploy-vercel.md)**. Set `DATABASE_URL` (Neon, pooled), `PIN_PEPPER` and `JWT_SECRET` in the Vercel project, using the same values as your `.env.local`.
+
+- Migrations run in one transaction behind a Postgres advisory lock, so many copies starting at once apply them exactly once.
+- Rate limits are counted in Postgres (`rate_limits`), shared by every copy.
+- Admin commands (`npm run admin -- …`) run from your own computer against the same Neon database.
+- `.github/workflows/backup.yml` makes an encrypted nightly `pg_dump` kept 90 days as a GitHub Actions artifact (needs the `NEON_DATABASE_URL` and `BACKUP_PASSPHRASE` repository secrets).
+- Vercel's free Hobby plan is for personal, non-commercial use.
+
 ## Deploy for free (one server)
 Runs on any machine with Docker — Oracle Cloud's Always Free server or a computer you own.
 

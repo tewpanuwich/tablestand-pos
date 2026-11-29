@@ -1,7 +1,8 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type DB } from "./db";
-import { ApiError, rateLimit } from "./http";
+import { ApiError } from "./http";
+import { rateLimit } from "./rate-limit";
 import {
   ADMIN_TTL_SECONDS, dummyPinHash, generatePassword, hashPassword, newTotpSecret, openSecret, sealSecret,
   signAdminToken, toE164, totpUri, verifyPassword, verifyToken, verifyTotp,
@@ -61,9 +62,9 @@ const failed = () => new ApiError(401, "ADMIN_SIGN_IN_FAILED", "Wrong email, pas
  * or whether the email exists. 5 failures lock the account for 15 minutes.
  */
 export async function signInAdmin(db: DB, input: z.infer<typeof AdminSignInInput>, ip: string) {
-  rateLimit(`admin:ip:${ip}`, 20, 15 * 60_000);
+  await rateLimit(db, `admin:ip:${ip}`, 20, 15 * 60_000);
   const email = input.email.toLowerCase();
-  rateLimit(`admin:email:${email}`, 10, 15 * 60_000);
+  await rateLimit(db, `admin:email:${email}`, 10, 15 * 60_000);
 
   const [a] = await db.select().from(adminUsers).where(eq(adminUsers.email, email)).limit(1);
   if (!a || a.disabledAt) {

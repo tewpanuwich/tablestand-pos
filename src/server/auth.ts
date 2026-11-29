@@ -1,7 +1,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb, type DB } from "./db";
 import { authEvents, userDevices, userSessions, users, type AuthEvent } from "./schema";
-import { ApiError, rateLimit } from "./http";
+import { ApiError } from "./http";
+import { hit, rateLimit } from "./rate-limit";
 import {
   ACCESS_TTL_SECONDS, REFRESH_TTL_DAYS, dummyPinHash, hashPin, isWeakPin, newRefreshToken, sha256,
   signAccessToken, signSetupToken, toE164, verifyPin, verifyToken,
@@ -14,8 +15,7 @@ async function log(db: DB, event: AuthEvent, v: { userId?: string | null; phone?
   await db.insert(authEvents).values({ event, userId: v.userId ?? null, phone: v.phone ?? null, deviceId: v.deviceId ?? null });
 }
 
-/** Unknown numbers get the same answer as a wrong PIN, including a believable "tries left" count. */
-const ghostFails = new Map<string, number>();
+/** Unknown numbers get the same answer as a wrong PIN, including a believable "tries left" count (kept in Postgres). */
 
 const LOCK_5_MIN = 5 * 60_000;
 const LOCK_1_HOUR = 60 * 60_000;
@@ -36,17 +36,16 @@ export type SignInInput = { phone: string; pin: string; deviceId: string; device
 
 /** POST /auth/pin — the only way to sign in. */
 export async function signInWithPin(db: DB, input: SignInInput, ip: string) {
-  rateLimit(`pin:device:${input.deviceId}`, 10, 60_000);
-  rateLimit(`pin:ip:${ip}`, 30, 60 * 60_000);
+  await rateLimit(db, `pin:device:${input.deviceId}`, 10, 60_000);
+  await rateLimit(db, `pin:ip:${ip}`, 30, 60 * 60_000);
   const phone = toE164(input.phone);
-  rateLimit(`pin:phone:${phone}`, 15, 60 * 60_000);
+  await rateLimit(db, `pin:phone:${phone}`, 15, 60 * 60_000);
 
   const [u] = await db.select().from(users).where(eq(users.phone, phone)).limit(1);
   if (!u || !u.isActive) {
     await verifyPin(await dummyPinHash(), input.pin); // same work, same timing
     await log(db, "pin_wrong", { phone, deviceId: input.deviceId });
-    const n = Math.min((ghostFails.get(phone) ?? 0) + 1, 4);
-    ghostFails.set(phone, n);
+    const n = Math.min((await hit(db, `ghost:${phone}`, 60 * 60_000)).count, 4);
     throw wrongPin(5 - n);
   }
 

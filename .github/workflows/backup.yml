@@ -1,0 +1,52 @@
+# Nightly backup of the Neon database, encrypted, kept 90 days as a GitHub Actions artifact.
+#
+# One-time setup (GitHub → repo → Settings → Secrets and variables → Actions → New repository secret):
+#   NEON_DATABASE_URL  Neon's DIRECT connection string (host WITHOUT "-pooler"; pg_dump needs a direct connection)
+#   BACKUP_PASSPHRASE  a long random passphrase (keep it in your password manager: no passphrase, no restore)
+#
+# The repo is public and anyone signed in to GitHub can download a public repo's artifacts, so every file is
+# encrypted with AES-256 before upload. Restore steps: docs/deploy-vercel.md.
+name: Nightly database backup
+
+on:
+  schedule:
+    - cron: "15 20 * * *" # 03:15 in Bangkok (20:15 UTC)
+  workflow_dispatch: {} # "Run workflow" button, for a backup right now
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Dump, compress and encrypt
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL}" ] || [ -z "${BACKUP_PASSPHRASE}" ]; then
+            echo "::error::Add the NEON_DATABASE_URL and BACKUP_PASSPHRASE repository secrets first (see the top of this file)."
+            exit 1
+          fi
+          file="tablestand-$(TZ=Asia/Bangkok date +%Y%m%d-%H%M).sql.gz.gpg"
+          # pg_dump must be at least as new as the server (Neon runs Postgres 18), so use the official image.
+          docker run --rm -e DATABASE_URL postgres:18-alpine sh -c 'pg_dump --no-owner --no-privileges "$DATABASE_URL"' \
+            | gzip -9 \
+            | gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+                  --passphrase-fd 3 --output "$file" 3<<<"$BACKUP_PASSPHRASE"
+          size=$(stat -c %s "$file")
+          if [ "$size" -lt 1000 ]; then echo "::error::The backup is suspiciously small ($size bytes)."; exit 1; fi
+          echo "Backup $file: $size bytes"
+          echo "FILE=$file" >> "$GITHUB_ENV"
+
+      - name: Keep it for 90 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0 # already compressed and encrypted
